@@ -132,7 +132,6 @@ function Card({ o, people, me, today, lastHadText, onSwipe }: {
   onSwipe: (yes: boolean) => void;
 }) {
   const [dx, setDx] = useState(0);
-  const [flying, setFlying] = useState<"left" | "right" | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
 
   const down = (e: PointerEvent) => {
@@ -142,18 +141,16 @@ function Card({ o, people, me, today, lastHadText, onSwipe }: {
   const move = (e: PointerEvent) => {
     if (start.current) setDx(e.clientX - start.current.x);
   };
+  // Saves the answer the moment you let go (no waiting on a timer), so a swipe can never get lost.
   const up = () => {
+    if (!start.current) return; // pointerup and pointercancel can both arrive
     start.current = null;
     if (Math.abs(dx) < SWIPE_AT) return setDx(0);
-    const yes = dx > 0;
-    setFlying(yes ? "right" : "left");
-    setTimeout(() => onSwipe(yes), 180);
+    onSwipe(dx > 0);
   };
 
   const others = people.filter((p) => p.id !== me && o.yes.includes(p.id));
-  const style = flying
-    ? { transform: `translateX(${flying === "right" ? 140 : -140}%) rotate(${flying === "right" ? 18 : -18}deg)`, transition: "transform 0.18s ease-in" }
-    : { transform: `translateX(${dx}px) rotate(${dx / 18}deg)`, transition: start.current ? "none" : "transform 0.2s ease" };
+  const style = dx === 0 ? undefined : { transform: `translateX(${dx}px) rotate(${dx / 18}deg)`, transition: start.current ? "none" : "transform 0.2s ease" };
 
   return (
     <div className="deck">

@@ -1219,6 +1219,14 @@ ol.plain {
   -webkit-user-select: none;
   touch-action: pan-y;
   cursor: grab;
+  animation: card-in 0.22s ease-out;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0.4;
+    transform: scale(0.94) translateY(8px);
+  }
 }
 
 .swipe-card .dish-photo {
