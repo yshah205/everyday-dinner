@@ -18,7 +18,7 @@
   "vars": {
     // Local development only: enables the debug clock and the reset endpoint.
     "DEV_MODE": "1",
-    // The daily schedule (decide at 4 pm). Off locally; tests turn it on per request.
+    // The daily schedule (decide at 2 pm). Off locally; tests turn it on per request.
     "SCHEDULE": "0"
   }
 }

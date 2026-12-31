@@ -66,7 +66,7 @@ export class DinnerService {
 
   /** When today's dinner gets decided automatically, or null with the schedule off. */
   private get decideAt(): string | null {
-    return this.schedule ? (this.h.settings.decideTime ?? "16:00") : null;
+    return this.schedule ? (this.h.settings.decideTime ?? "14:00") : null;
   }
 
   private async load(): Promise<Loaded> {

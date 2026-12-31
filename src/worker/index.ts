@@ -11,7 +11,7 @@ export interface Env {
   DB: D1Database;
   DEV_MODE?: string;
   SEED_FAMILY?: string;
-  /** "1" turns on the daily schedule (decide at 4 pm). Off while developing. */
+  /** "1" turns on the daily schedule (decide at 2 pm). Off while developing. */
   SCHEDULE?: string;
 }
 

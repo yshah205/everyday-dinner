@@ -10,7 +10,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timezone: "America/New_York",
   noRepeatDays: 7,
   weeknightMaxMin: 45,
-  decideTime: "16:00",
+  decideTime: "14:00",
 };
 
 /**

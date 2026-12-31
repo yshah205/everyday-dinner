@@ -529,41 +529,41 @@ describe("swiping", () => {
   });
 });
 
-// ---- The daily schedule: dinner is decided the same day, at 4 pm ----
+// ---- The daily schedule: dinner is decided the same day, at 2 pm ----
 
-const MON_3PM = "2027-01-11T20:00:00Z"; // 15:00 local
-const MON_4PM = "2027-01-11T21:00:00Z"; // 16:00 local
+const MON_1PM = "2027-01-11T18:00:00Z"; // 13:00 local
+const MON_2PM = "2027-01-11T19:00:00Z"; // 14:00 local
 const sched = (path: string, now: string, init: { method?: string; body?: unknown } = {}) => call(path, now, { ...init, schedule: true });
 
-describe("the 4 pm deadline", () => {
-  it("decides the dish with the most yeses at 4 pm, not before", async () => {
+describe("the 2 pm deadline", () => {
+  it("decides the dish with the most yeses at 2 pm, not before", async () => {
     const t = (await sched("/today", MON_MORNING)).json as TodayView;
-    expect(t.decideAt).toBe("16:00");
+    expect(t.decideAt).toBe("14:00");
     const pick = t.options[3].recipe.id;
     await sched("/swipe", MON_MORNING, { body: { memberId: "m1", recipeId: pick, yes: true } });
     await sched("/swipe", MON_MORNING, { body: { memberId: "m2", recipeId: pick, yes: true } });
-    expect((await sched("/today", MON_3PM)).json.phase).toBe("voting");
-    const at4 = (await sched("/today", MON_4PM)).json as TodayView;
+    expect((await sched("/today", MON_1PM)).json.phase).toBe("voting");
+    const at4 = (await sched("/today", MON_2PM)).json as TodayView;
     expect(at4).toMatchObject({ phase: "locked", decideAt: null, chosen: expect.objectContaining({ id: pick }) });
-    expect(at4.lockReason).toBe("Decided at 4 pm: most votes (2)");
+    expect(at4.lockReason).toBe("Decided at 2 pm: most votes (2)");
     expect(at4.grocery.length).toBeGreaterThan(0);
   });
 
-  it("decides even if the first person opens the app after 4 pm", async () => {
+  it("decides even if the first person opens the app after 2 pm", async () => {
     const t = (await sched("/today", MON_EVENING)).json as TodayView;
     expect(t.phase).toBe("locked");
-    expect(t.lockReason).toMatch(/^Decided at 4 pm: /);
+    expect(t.lockReason).toMatch(/^Decided at 2 pm: /);
   });
 
   it("leaves it to the family after someone taps Change dinner", async () => {
-    await sched("/today", MON_4PM);
-    expect((await sched("/undecide", MON_4PM, { body: { memberId: "m1" } })).status).toBe(200);
+    await sched("/today", MON_2PM);
+    expect((await sched("/undecide", MON_2PM, { body: { memberId: "m1" } })).status).toBe(200);
     const t = (await sched("/today", MON_EVENING)).json as TodayView;
     expect(t).toMatchObject({ phase: "voting", decideAt: null, lockReason: null });
     expect((await sched("/decide", MON_EVENING, { body: { memberId: "m1" } })).status).toBe(200);
   });
 
-  it("a match before 4 pm decides it straight away; a night off is left alone", async () => {
+  it("a match before 2 pm decides it straight away; a night off is left alone", async () => {
     const pick = ((await sched("/today", MON_MORNING)).json as TodayView).options[0].recipe.id;
     for (const m of MEMBERS) await sched("/swipe", MON_MORNING, { body: { memberId: m, recipeId: pick, yes: true } });
     expect((await sched("/today", MON_MORNING)).json).toMatchObject({ phase: "locked", matched: true });
@@ -575,7 +575,7 @@ describe("the 4 pm deadline", () => {
     const t = await today(MON_EVENING);
     expect(t).toMatchObject({ phase: "voting", decideAt: null });
     expect((await call("/widget", MON_EVENING)).json.decideAt).toBeNull();
-    expect((await sched("/widget", MON_MORNING)).json.decideAt).toBe("16:00");
+    expect((await sched("/widget", MON_MORNING)).json.decideAt).toBe("14:00");
   });
 
   it("never puts a dish that needs overnight soaking in the daily cards", async () => {
