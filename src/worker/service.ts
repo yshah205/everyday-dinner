@@ -289,9 +289,15 @@ export class DinnerService {
     await this.repo.replaceGrocery(this.h.id, plan.date, []);
   }
 
-  async rate(memberId: unknown, score: unknown): Promise<void> {
-    const { plan, data } = await this.ensureToday();
+  /** Rate tonight's dinner, or last night's (the page asks about it the next day). */
+  async rate(memberId: unknown, score: unknown, date?: unknown): Promise<void> {
+    const { plan: todayPlan, data } = await this.ensureToday();
     const m = this.requireMember(data, memberId);
+    const yesterday = addDays(this.local.date, -1);
+    if (date !== undefined && date !== this.local.date && date !== yesterday) {
+      throw new HttpError(400, "Only tonight's or last night's dinner can be rated");
+    }
+    const plan = date === yesterday ? await this.repo.plan(this.h.id, yesterday) : todayPlan;
     if (!plan || plan.status !== "locked" || !plan.chosenId) throw new HttpError(409, "There's no dinner to rate yet");
     if (!RATING_SCORES.includes(score as RatingScore)) throw new HttpError(400, "Rating must be loved, fine or disliked");
     await this.repo.setRating(this.h.id, plan.date, m.id, score as RatingScore);

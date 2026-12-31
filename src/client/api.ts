@@ -33,7 +33,7 @@ export const api = (token: string) => ({
     request(token, "/night-off", { body: { memberId, off, reason } }),
   decide: (memberId: string) => request(token, "/decide", { body: { memberId } }),
   undecide: (memberId: string) => request(token, "/undecide", { body: { memberId } }),
-  rate: (memberId: string, score: RatingScore) => request(token, "/rate", { body: { memberId, score } }),
+  rate: (memberId: string, score: RatingScore, date?: string) => request(token, "/rate", { body: { memberId, score, date } }),
   never: (recipeId: string) => request(token, "/never", { body: { recipeId } }),
   checkGrocery: (key: string, checked: boolean) => request(token, "/grocery", { body: { key, checked } }),
   recipes: () => request<{ recipe: RecipeSummary; allowed: boolean; never: boolean }[]>(token, "/recipes"),

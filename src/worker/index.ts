@@ -109,7 +109,7 @@ family.post("/undecide", async (c) => {
 });
 family.post("/rate", async (c) => {
   const b = await body(c);
-  await c.var.service.rate(b.memberId, b.score);
+  await c.var.service.rate(b.memberId, b.score, b.date);
   return ok(c);
 });
 family.post("/never", async (c) => {

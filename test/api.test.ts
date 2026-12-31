@@ -159,6 +159,21 @@ describe("the daily flow", () => {
     expect((await call("/rate", MON_EVENING, { body: { memberId: "m1", score: "loved" } })).status).toBe(200);
     expect((await today(MON_EVENING)).ratings).toEqual([{ memberId: "m1", score: "loved" }]);
   });
+
+  it("takes ratings for last night the next day, but not for older days", async () => {
+    await today(MON_MORNING);
+    await decide();
+    const rateMon = (now: string) => call("/rate", now, { body: { memberId: "m2", score: "fine", date: "2027-01-11" } });
+    expect((await rateMon(TUE_MORNING)).status).toBe(200);
+    expect((await today(TUE_MORNING)).history[0].ratings).toEqual([{ memberId: "m2", score: "fine" }]);
+    expect((await rateMon("2027-01-13T12:30:00Z")).status).toBe(400); // Wednesday: too late
+  });
+
+  it("refuses to rate last night when nothing was cooked", async () => {
+    await call("/night-off", MON_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } });
+    const r = await call("/rate", TUE_MORNING, { body: { memberId: "m2", score: "fine", date: "2027-01-11" } });
+    expect(r.status).toBe(409);
+  });
 });
 
 describe("when none of the options fit", () => {
