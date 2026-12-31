@@ -13,6 +13,7 @@ import {
   type WidgetView,
 } from "../shared/types";
 import type { Household, Plan, Repo } from "./db/repo";
+import { DISH_EMOJI } from "./seed-data";
 import { buildGroceryList, type PantryStatus } from "./engine/grocery";
 import { isAllowed, normalizeName, pickOptions, rankRecipes, resolveDinner, type RankContext } from "./engine/rules";
 import { addDays, isWeeknight, localNow, toMinutes, type LocalNow } from "./engine/time";
@@ -34,6 +35,7 @@ export function summarize(r: Recipe): RecipeSummary {
     totalMin: r.totalMin,
     difficulty: r.difficulty,
     tags: r.tags,
+    emoji: r.emoji ?? DISH_EMOJI[r.id] ?? "🍽️",
     advancePrep: r.advancePrep,
   };
 }

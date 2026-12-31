@@ -100,7 +100,7 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
         </div>
       )}
       <nav className="tabs" aria-label="Sections">
-        <Tab id="tonight" label="Tonight" to={base} current={tab} icon="🍽" />
+        <Tab id="tonight" label="Home" to={base} current={tab} icon="🏠" />
         <Tab id="groceries" label="Groceries" to={`${base}/groceries`} current={tab} icon="🛒" />
         <Tab id="recipes" label="Recipes" to={`${base}/recipes`} current={tab} icon="📖" />
         <Tab id="family" label="Family" to={`${base}/family`} current={tab} icon="👪" />

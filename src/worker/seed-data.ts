@@ -263,3 +263,14 @@ export const SEED_RECIPES: Recipe[] = [
     steps: ["Cook rice.", "Coat paneer in cornstarch and pan-fry.", "Stir-fry onion and pepper; add sauces and paneer.", "Stir-fry rice with spring onion and soy."],
   }),
 ];
+
+/** A small picture for each starter dish (also used for dishes saved before emojis existed). */
+export const DISH_EMOJI: Record<string, string> = {
+  "chana-masala": "🧆", "dal-tadka": "🍲", "palak-paneer": "🥬", "paneer-butter-masala": "🧈",
+  "rajma-chawal": "🫘", "aloo-gobi": "🥔", "bhindi-masala": "🥗", "baingan-bharta": "🍆",
+  "kadhi-pakora": "🥛", "aloo-paratha": "🫓", "matar-mushroom": "🍄", "veg-biryani": "🍛",
+  "khichdi-kadhi": "🥘", "sev-tameta": "🍅", "thepla": "🌿", "handvo": "🥮",
+  "masala-dosa": "🥞", "sambar-rice": "🥣", "lemon-rice": "🍋", "upma": "🍚",
+  "pav-bhaji": "🍞", "poha": "🥜", "misal-pav": "🌶️", "vada-pav": "🍔",
+  "hakka-noodles": "🍜", "veg-manchurian": "🥡", "chilli-paneer": "🥢",
+};

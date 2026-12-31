@@ -54,6 +54,8 @@ export interface Recipe {
   contains: Contains[];
   ingredients: Ingredient[];
   steps: string[];
+  /** A small picture for the dish, such as "🍲". */
+  emoji?: string;
   advancePrep?: string;
   sourceUrl?: string;
 }
@@ -94,6 +96,7 @@ export interface RecipeSummary {
   totalMin: number;
   difficulty: Recipe["difficulty"];
   tags: Mood[];
+  emoji: string;
   advancePrep?: string;
 }
 
