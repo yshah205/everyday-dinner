@@ -196,7 +196,7 @@ function Decided({ t, refresh }: Props) {
   return (
     <section className="card hero-card">
       <div className="hero-photo">
-        <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} photo={t.photo?.url} />
+        <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} photo={t.photo?.url} morph />
         <span className="pill light">{t.matched ? "It's a match 💛" : "Tonight 🎉"}</span>
         {by && <span className="pill light photo-by">📸 {by}</span>}
       </div>

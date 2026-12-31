@@ -1492,3 +1492,51 @@ ol.plain {
   gap: 10px;
   margin-top: 12px;
 }
+
+/* ---- Smooth page changes (view transitions) ---- */
+
+::view-transition-group(*) {
+  animation-duration: 0.34s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+::view-transition-old(root) {
+  animation: 0.2s ease-out both page-out;
+}
+
+::view-transition-new(root) {
+  animation: 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both page-in;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* The dish photo keeps its picture while it moves and grows. */
+::view-transition-old(*),
+::view-transition-new(*) {
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The tab bar stays put instead of fading. */
+.tabs {
+  view-transition-name: tabs;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

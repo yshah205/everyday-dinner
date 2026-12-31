@@ -2,9 +2,10 @@
 // When everyone says yes to the same dish it's a match and dinner is decided. Once you've been
 // through the deck you see the family's top picks and who is still swiping.
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { MOODS, type Mood, type OptionView, type TodayView } from "../../shared/types";
 import { useApp } from "../App";
+import { prefetchRecipe } from "../pages/Recipe";
 import { navigate } from "../state";
 import { DishPhoto } from "./DishPhoto";
 import { Faces, toPeople, type Person } from "./People";
@@ -30,6 +31,9 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
   };
   const queue = review !== null ? t.options.slice(review) : t.options.filter((o) => answer(o) === undefined);
   const card = queue[0];
+  useEffect(() => {
+    if (card) prefetchRecipe(api, card.recipe.id);
+  }, [api, card?.recipe.id]);
   const position = card ? t.options.indexOf(card) + 1 : t.options.length;
 
   const swipe = (o: OptionView, yes: boolean) => {
@@ -145,7 +149,11 @@ function Card({ o, people, me, today, lastHadText, onSwipe, onOpen }: {
   const down = (e: PointerEvent) => {
     start.current = { x: e.clientX, y: e.clientY };
     moved.current = 0;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); // keep the drag even if the finger leaves the card
+    } catch {
+      // Not every pointer can be captured; the drag still works without it.
+    }
   };
   const move = (e: PointerEvent) => {
     if (!start.current) return;
@@ -170,7 +178,7 @@ function Card({ o, people, me, today, lastHadText, onSwipe, onOpen }: {
   return (
     <div className="deck">
       <div className="swipe-card" style={style} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <DishPhoto id={o.recipe.id} emoji={o.recipe.emoji} name={o.recipe.name} />
+        <DishPhoto id={o.recipe.id} emoji={o.recipe.emoji} name={o.recipe.name} morph />
         <span className="stamp yes" style={{ opacity: Math.max(0, Math.min(1, dx / SWIPE_AT)) }}>YES</span>
         <span className="stamp no" style={{ opacity: Math.max(0, Math.min(1, -dx / SWIPE_AT)) }}>NOPE</span>
         {others.length > 0 && (

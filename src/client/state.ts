@@ -1,6 +1,7 @@
 // Small React helpers: which family member this phone belongs to, a tiny router, and live data.
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 // ---- Who is using this phone (remembered on the device; no login) ----
 
@@ -22,13 +23,25 @@ export function useMe(token: string): [string | null, (id: string | null) => voi
 // ---- Router: plain URLs, no library ----
 
 const listeners = new Set<() => void>();
-window.addEventListener("popstate", () => listeners.forEach((l) => l()));
+window.addEventListener("popstate", () => smoothly(() => listeners.forEach((l) => l())));
 
 export function navigate(path: string) {
-  if (path === location.pathname) return;
-  history.pushState(null, "", path);
-  listeners.forEach((l) => l());
-  window.scrollTo(0, 0);
+  if (path === location.pathname + location.search) return;
+  smoothly(() => {
+    history.pushState(null, "", path);
+    listeners.forEach((l) => l());
+    window.scrollTo(0, 0);
+  });
+}
+
+/**
+ * Animates a page change: the old page fades into the new one, and a dish photo that is on
+ * both pages glides from one spot to the other. Phones without this feature just switch pages.
+ */
+function smoothly(change: () => void) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!document.startViewTransition || reduce) return change();
+  document.startViewTransition(() => flushSync(change));
 }
 
 export function usePath(): string {

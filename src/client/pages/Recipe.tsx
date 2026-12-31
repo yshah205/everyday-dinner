@@ -4,17 +4,33 @@
 import { useState } from "react";
 import { macrosFor } from "../../shared/nutrition";
 import type { Recipe } from "../../shared/types";
+import type { Api } from "../api";
 import { useApp } from "../App";
 import { DishPhoto, PhotoCredit } from "../components/DishPhoto";
 import { navigate, useLive } from "../state";
 
+/** Recipes fetched ahead of time (a card on screen fetches its recipe), so tapping it opens instantly. */
+const cache = new Map<string, Recipe>();
+export function prefetchRecipe(api: Api, id: string) {
+  if (!cache.has(id)) api.recipe(id).then((r) => cache.set(id, r), () => {});
+}
+
 export function RecipePage({ id }: { id: string }) {
   const { api, me, run, base } = useApp();
-  const { data, error } = useLive(() => api.recipe(id), 60000);
+  const live = useLive(() => api.recipe(id).then((r) => (cache.set(id, r), r)), 60000);
+  const data = live.data ?? cache.get(id) ?? null;
   const today = useLive(api.today, 15000);
   const [cooking, setCooking] = useState(() => new URLSearchParams(location.search).has("cook"));
   const [confirmNever, setConfirmNever] = useState(false);
-  if (!data) return <p className="muted">{error ?? "Loading…"}</p>;
+  if (!data) {
+    // Show the photo right away so the tapped card can glide into it; the rest fades in.
+    return (
+      <div className="recipe-hero">
+        <DishPhoto id={id} emoji="🍽️" name="" morph />
+        <p className="muted">{live.error ?? ""}</p>
+      </div>
+    );
+  }
   const voting = today.data?.phase === "voting";
   const onTonight = today.data?.options.some((o) => o.recipe.id === data.id);
 
@@ -23,7 +39,7 @@ export function RecipePage({ id }: { id: string }) {
   return (
     <>
       <div className="recipe-hero">
-        <DishPhoto id={data.id} emoji={data.emoji ?? "🍽️"} name={data.name} />
+        <DishPhoto id={data.id} emoji={data.emoji ?? "🍽️"} name={data.name} morph />
         <button className="btn small-btn back" onClick={() => history.back()}>
           ‹ Back
         </button>

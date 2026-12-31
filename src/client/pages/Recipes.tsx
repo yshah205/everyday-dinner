@@ -48,7 +48,7 @@ export function Recipes() {
         {shown.map(({ recipe, allowed }) => (
           <button key={recipe.id} className={`grid-item ${allowed ? "" : "dim"}`} onClick={() => navigate(`${base}/recipe/${recipe.id}`)}>
             <span className="pic">
-              <DishPhoto id={recipe.id} emoji={recipe.emoji} name={recipe.name} />
+              <DishPhoto id={recipe.id} emoji={recipe.emoji} name={recipe.name} morph />
             </span>
             <span className="txt">
               <span className="name">{recipe.name}</span>
