@@ -59,6 +59,11 @@ export const DISH_PHOTOS: Record<string, PhotoCredit> = {
     "license": "CC BY-SA 4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Masala_Khichadi.jpg"
   },
+  "lemon-rice": {
+    "artist": "Ganesh Gore",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lemon_Rice_in_Kerala.jpg"
+  },
   "masala-dosa": {
     "artist": "Marajozkee",
     "license": "CC BY-SA 4.0",
@@ -118,6 +123,11 @@ export const DISH_PHOTOS: Record<string, PhotoCredit> = {
     "artist": "Intodustin",
     "license": "CC BY-SA 4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Upma_South_India.JPG"
+  },
+  "vada-pav": {
+    "artist": "Sharvarism",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Crunchy_Crispy_Vada_pav.jpg"
   },
   "veg-biryani": {
     "artist": "Thesmellofearthafterrain",
