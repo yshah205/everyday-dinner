@@ -164,12 +164,38 @@ export interface DiaryView {
   members: Pick<Member, "id" | "name">[];
 }
 
+/** Everything the home-screen widget shows. Links and photos are full web addresses. */
 export interface WidgetView {
   date: string;
   phase: Phase;
-  title: string;
-  lines: string[];
+  /** The family page; tapping the widget opens it. */
   url: string;
+  groceriesUrl: string;
+  /** How many people have finished swiping, out of how many. */
+  swiped: number;
+  family: number;
+  /** First names of people who haven't finished swiping. */
+  waiting: string[];
+  /** The phone's own person, when the widget is set up with their name. */
+  me: { name: string; done: boolean; cardsLeft: number } | null;
+  /** While voting: tonight's cards in deck order (name, photo, yeses), for the large widget. */
+  cards: { name: string; emoji: string; photo: string | null; yes: number }[];
+  /** While voting: the dish with the most yeses so far. */
+  leader: { name: string; yes: number; photo: string | null } | null;
+  /** Once decided: tonight's dish. */
+  dish: {
+    name: string;
+    emoji: string;
+    totalMin: number;
+    difficulty: string;
+    macros: Macros | null;
+    photo: string | null;
+    recipeUrl: string;
+    matched: boolean;
+  } | null;
+  offReason: string | null;
+  /** Grocery items still to buy (labels). */
+  missing: string[];
 }
 
 export interface ApiError {

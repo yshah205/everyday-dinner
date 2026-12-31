@@ -1540,3 +1540,27 @@ ol.plain {
     animation: none !important;
   }
 }
+
+/* ---- Widget setup ---- */
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-left: 36px;
+  margin: 14px 0;
+}
+
+.steps li {
+  line-height: 1.4;
+}
+
+.code {
+  white-space: pre-wrap;
+  word-break: break-all;
+  font: 12px ui-monospace, Menlo, monospace;
+  background: #f3ebdf;
+  padding: 12px;
+  border-radius: 12px;
+  margin: 10px 0 0;
+}

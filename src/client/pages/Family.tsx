@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ALLERGENS, CONTAINS, DIETS, type Member } from "../../shared/types";
 import { useApp } from "../App";
 import { Face, toPeople } from "../components/People";
-import { useLive } from "../state";
+import { navigate, useLive } from "../state";
 
 const DIET_LABELS: Record<Member["diet"], string> = {
   none: "No restrictions",
@@ -13,7 +13,7 @@ const DIET_LABELS: Record<Member["diet"], string> = {
 };
 
 export function Family({ onSaved }: { onSaved: () => void }) {
-  const { api, me, setMe } = useApp();
+  const { api, me, setMe, base } = useApp();
   const { data, error, refresh } = useLive(api.members, 60000);
   const [editing, setEditing] = useState<string | null>(null);
   if (!data) return <p className="muted">{error ?? "Loading…"}</p>;
@@ -58,6 +58,12 @@ export function Family({ onSaved }: { onSaved: () => void }) {
         )}
       </div>
       <p className="muted small">Allergies and diets are never broken by a suggestion. Dislikes just make a dish less likely.</p>
+      <button className="card row-link text-left" onClick={() => navigate(`${base}/widget`)}>
+        <span>
+          📱 <strong>Home Screen widget</strong> <span className="muted">· see tonight without opening the app</span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
     </>
   );
 }

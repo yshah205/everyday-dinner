@@ -7,6 +7,7 @@ import { RecipePage } from "./pages/Recipe";
 import { Recipes } from "./pages/Recipes";
 import { Tonight } from "./pages/Tonight";
 import { WhoAreYou } from "./pages/WhoAreYou";
+import { WidgetSetup } from "./pages/WidgetSetup";
 import { navigate, useLive, useMe, usePath } from "./state";
 
 interface Ctx {
@@ -87,6 +88,9 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
   } else if (sub === "/diary") {
     page = <Diary />;
     tab = "diary";
+  } else if (sub === "/widget") {
+    page = <WidgetSetup />;
+    tab = "family";
   } else if (sub === "/family") {
     page = <Family onSaved={members.refresh} />;
     tab = "family";

@@ -295,14 +295,49 @@ describe("bad requests", () => {
     expect(res.status).toBe(404);
   });
 
-  it("summarizes the day for the widget", async () => {
-    const voting = (await call("/widget", MON_MORNING)).json;
-    expect(voting.title).toBe("Tonight's options");
-    expect(voting.lines).toHaveLength(4);
-    await decide();
-    const locked = (await call("/widget", MON_MORNING)).json;
-    expect(locked.title).toMatch(/^Tonight: /);
-    expect(locked.url).toBe("http://local/h/dev-family");
+  it("gives the widget swipe progress, whose turn it is and the leading dish", async () => {
+    const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    await call("/swipe", MON_MORNING, { body: { memberId: "m1", recipeId: deck[2], yes: true } });
+    let w = (await call("/widget?member=m2", MON_MORNING)).json;
+    expect(w).toMatchObject({ phase: "voting", swiped: 0, family: 5, url: "http://local/h/dev-family", dish: null, missing: [] });
+    expect(w.waiting).toHaveLength(5);
+    expect(w.me).toMatchObject({ done: false, cardsLeft: 8 });
+    expect(w.leader).toMatchObject({ name: recipe(deck[2]).name, yes: 1 });
+    expect(w.cards).toHaveLength(8);
+    expect(w.cards[2]).toMatchObject({ name: recipe(deck[2]).name, yes: 1 });
+    // The phone's person can be given by name, in any case.
+    const name = w.me.name as string;
+    for (const id of deck) await call("/swipe", MON_MORNING, { body: { memberId: "m2", recipeId: id, yes: false } });
+    w = (await call(`/widget?member=${name.toUpperCase()}`, MON_MORNING)).json;
+    expect(w.me).toEqual({ name, done: true, cardsLeft: 0 });
+    expect(w.swiped).toBe(1);
+    expect(w.waiting).not.toContain(name);
+    // An unknown person just gets the family view.
+    expect((await call("/widget?member=nobody", MON_MORNING)).json.me).toBeNull();
+  });
+
+  it("gives the widget tonight's dish with photo, macros, links and what to buy", async () => {
+    await today(MON_MORNING);
+    const chosen = (await decide()).chosen!;
+    const w = (await call("/widget", MON_MORNING)).json;
+    expect(w.phase).toBe("locked");
+    expect(w.leader).toBeNull();
+    expect(w.cards).toEqual([]);
+    expect(w.dish).toMatchObject({
+      name: chosen.name,
+      recipeUrl: `http://local/h/dev-family/recipe/${chosen.id}`,
+      macros: { kcal: expect.any(Number) },
+      matched: false,
+    });
+    expect(w.dish.photo === null || w.dish.photo === `http://local/dishes/${chosen.id}.jpg`).toBe(true);
+    expect(w.groceriesUrl).toBe("http://local/h/dev-family/groceries");
+    expect(w.missing.length).toBeGreaterThan(0);
+    // A family photo replaces the stock one.
+    await putPhoto(MON_MORNING.slice(0, 10), MON_MORNING, JPEG());
+    expect((await call("/widget", MON_MORNING)).json.dish.photo).toMatch(/^http:\/\/local\/api\/h\/dev-family\/photo\/2027-01-11\?v=/);
+    // A night off.
+    await call("/night-off", TUE_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } });
+    expect((await call("/widget", TUE_MORNING)).json).toMatchObject({ phase: "off", offReason: "Eating out", dish: null });
   });
 });
 

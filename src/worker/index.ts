@@ -75,7 +75,7 @@ const ok = (c: Context<AppEnv>) => c.json({ ok: true });
 family.get("/today", async (c) => c.json(await c.var.service.today()));
 family.get("/widget", async (c) => {
   const url = new URL(c.req.url);
-  return c.json(await c.var.service.widget(`${url.origin}/h/${c.req.param("token")}`));
+  return c.json(await c.var.service.widget(url.origin, c.req.query("member")));
 });
 family.post("/swipe", async (c) => {
   const b = await body(c);

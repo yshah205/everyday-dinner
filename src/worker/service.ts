@@ -17,6 +17,7 @@ import {
 import type { Household, Plan, Repo } from "./db/repo";
 import { DISH_EMOJI } from "./seed-data";
 import { buildGroceryList, type PantryStatus } from "./engine/grocery";
+import { DISH_PHOTOS } from "../shared/dish-photos";
 import { macrosFor } from "../shared/nutrition";
 import { isAllowed, normalizeName, pickOptions, rankRecipes, resolveDinner, type RankContext } from "./engine/rules";
 import { addDays, isWeeknight, localNow, type LocalNow } from "./engine/time";
@@ -459,33 +460,65 @@ export class DinnerService {
     if (!(await this.repo.updateMember(this.h.id, m))) throw new HttpError(404, "Unknown family member");
   }
 
-  async widget(pageUrl: string): Promise<WidgetView> {
+  /**
+   * The widget's view of today. `origin` makes links and photos full addresses (the widget
+   * is not a web page). `member` is the phone's person, by name or id, for "your turn".
+   */
+  async widget(origin: string, member?: string): Promise<WidgetView> {
     const t = await this.today();
-    const votesIn = new Set(t.options.flatMap((o) => o.votes)).size;
-    let title: string;
-    let lines: string[];
-    switch (t.phase) {
-      case "off":
-        title = t.offReason ?? "Night off";
-        lines = ["No dinner planned tonight"];
-        break;
-      case "voting":
-        title = "Tonight's options";
-        lines = [
-          ...t.options.slice(0, 3).map((o) => `${o.recipe.name} · ${o.recipe.totalMin} min`),
-          `Votes: ${votesIn} of ${t.members.length}`,
-        ];
-        break;
-      default: {
-        const missing = t.grocery.filter((g) => !g.checked).map((g) => g.label);
-        title = t.chosen ? `Tonight: ${t.chosen.name}` : "No dinner picked";
-        lines = [
-          t.chosen ? `${t.chosen.totalMin} min · ${t.chosen.difficulty}` : (t.lockReason ?? ""),
-          missing.length ? `Missing: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}` : "Nothing to buy",
-        ];
-      }
-    }
-    return { date: t.date, phase: t.phase, title, lines, url: pageUrl };
+    const page = `${origin}/h/${encodeURIComponent(this.h.token)}`;
+    const finished = new Set(t.swipedAll);
+    const who = member?.trim().toLowerCase();
+    const m = who ? t.members.find((x) => x.id === who || x.name.toLowerCase() === who) : undefined;
+    const photoOf = (id: string) => (DISH_PHOTOS[id] ? `${origin}/dishes/${id}.jpg` : null);
+    const leaderOpt = t.options
+      .map((o, i) => ({ o, i, yes: new Set([...o.yes, ...o.votes]).size }))
+      .filter((x) => x.yes > 0)
+      .sort((a, b) => b.yes - a.yes || a.i - b.i)[0];
+    const chosen = t.phase === "locked" ? t.chosen : null;
+    return {
+      date: t.date,
+      phase: t.phase,
+      url: page,
+      groceriesUrl: `${page}/groceries`,
+      swiped: finished.size,
+      family: t.members.length,
+      waiting: t.members.filter((x) => !finished.has(x.id)).map((x) => x.name),
+      me: m
+        ? {
+            name: m.name,
+            done: finished.has(m.id),
+            cardsLeft: t.options.filter((o) => !o.yes.includes(m.id) && !o.no.includes(m.id)).length,
+          }
+        : null,
+      cards:
+        t.phase === "voting"
+          ? t.options.map((o) => ({
+              name: o.recipe.name,
+              emoji: o.recipe.emoji,
+              photo: photoOf(o.recipe.id),
+              yes: new Set([...o.yes, ...o.votes]).size,
+            }))
+          : [],
+      leader:
+        t.phase === "voting" && leaderOpt
+          ? { name: leaderOpt.o.recipe.name, yes: leaderOpt.yes, photo: photoOf(leaderOpt.o.recipe.id) }
+          : null,
+      dish: chosen
+        ? {
+            name: chosen.name,
+            emoji: chosen.emoji,
+            totalMin: chosen.totalMin,
+            difficulty: chosen.difficulty,
+            macros: chosen.macros,
+            photo: t.photo ? `${origin}${t.photo.url}` : photoOf(chosen.id),
+            recipeUrl: `${page}/recipe/${encodeURIComponent(chosen.id)}`,
+            matched: t.matched,
+          }
+        : null,
+      offReason: t.phase === "off" ? (t.offReason ?? "Night off") : null,
+      missing: t.phase === "locked" ? t.grocery.filter((g) => !g.checked).map((g) => g.label) : [],
+    };
   }
 }
 
