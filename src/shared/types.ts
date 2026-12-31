@@ -1,3 +1,4 @@
+import type { Macros } from "./nutrition";
 // Types shared by the Worker (API) and the web page.
 
 export type Mood = "light" | "quick" | "filling" | "spicy";
@@ -94,6 +95,8 @@ export interface RecipeSummary {
   tags: Mood[];
   emoji: string;
   advancePrep?: string;
+  /** Rough macros per serving, from the ingredient list. Null if it can't be worked out. */
+  macros: Macros | null;
 }
 
 export interface OptionView {

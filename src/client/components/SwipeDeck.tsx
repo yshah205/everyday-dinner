@@ -3,12 +3,13 @@
 // through the deck you see the family's top picks and who is still swiping.
 
 import { useRef, useState, type PointerEvent } from "react";
-import type { OptionView, TodayView } from "../../shared/types";
+import { MOODS, type Mood, type OptionView, type TodayView } from "../../shared/types";
 import { useApp } from "../App";
 import { navigate } from "../state";
 import { DishPhoto } from "./DishPhoto";
 import { Faces, toPeople, type Person } from "./People";
 
+const MOOD_LABELS: Record<Mood, string> = { light: "🥗 Something light", quick: "⚡ Quick", filling: "🍛 Filling", spicy: "🌶️ Spicy" };
 const SWIPE_AT = 90; // px of drag that counts as a swipe
 
 type Props = { t: TodayView; refresh: () => Promise<void>; lastHadText: (date: string, today: string) => string };
@@ -75,7 +76,10 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
           <p className="muted small center m0">Swipe right for yes, left for no</p>
         </>
       ) : (
-        <TopPicks t={t} people={people} />
+        <>
+          <TopPicks t={t} people={people} />
+          <SomethingElse t={t} refresh={refresh} />
+        </>
       )}
 
       <div className="tonight-foot muted">
@@ -169,8 +173,56 @@ function Card({ o, people, me, today, lastHadText, onSwipe }: {
             {o.recipe.totalMin} min · {o.recipe.difficulty} · {o.recipe.cuisine}
           </span>
           {o.lastHad && <span className="tile-meta">{lastHadText(o.lastHad, today)}</span>}
+          <MacroRow r={o.recipe} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Calories, protein, carbs and fat per serving, as small pills. */
+export function MacroRow({ r, dark }: { r: OptionView["recipe"]; dark?: boolean }) {
+  const m = r.macros;
+  if (!m) return null;
+  return (
+    <span className={`macros ${dark ? "dark" : ""}`} aria-label={`About ${m.kcal} calories, ${m.protein} grams protein, ${m.carbs} grams carbs, ${m.fat} grams fat per serving`}>
+      <span className="macro kcal">🔥 {m.kcal} kcal</span>
+      <span className="macro">
+        <b>{m.protein}g</b> protein
+      </span>
+      <span className="macro">
+        <b>{m.carbs}g</b> carbs
+      </span>
+      <span className="macro">
+        <b>{m.fat}g</b> fat
+      </span>
+    </span>
+  );
+}
+
+/** After the last card: ask for more cards, a mood, or pick any dish. New cards join the deck. */
+function SomethingElse({ t, refresh }: { t: TodayView; refresh: () => Promise<void> }) {
+  const { api, me, run, base } = useApp();
+  return (
+    <div className="card something-else">
+      <p className="m0">
+        <strong>Not feeling any of these?</strong>
+      </p>
+      {t.canAskOthers && (
+        <button className="btn wide" onClick={() => run(() => api.more(me), refresh)}>
+          🔄 Show me 3 more dishes
+        </button>
+      )}
+      <div className="row wrap">
+        {MOODS.map((m) => (
+          <button key={m} className="chip" onClick={() => run(() => api.more(me, m), refresh)}>
+            {MOOD_LABELS[m]}
+          </button>
+        ))}
+      </div>
+      <button className="btn wide ghost" onClick={() => navigate(`${base}/recipes`)}>
+        📖 Suggest any dish
+      </button>
     </div>
   );
 }

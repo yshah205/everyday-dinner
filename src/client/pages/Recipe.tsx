@@ -2,6 +2,7 @@
 // shows one step at a time in big text (handy with busy hands).
 
 import { useState } from "react";
+import { macrosFor } from "../../shared/nutrition";
 import type { Recipe } from "../../shared/types";
 import { useApp } from "../App";
 import { DishPhoto, PhotoCredit } from "../components/DishPhoto";
@@ -37,6 +38,7 @@ export function RecipePage({ id }: { id: string }) {
       <p className="muted small m0">
         {data.prepMin} min prep + {data.cookMin} min cooking
       </p>
+      <Nutrition recipe={data} />
       {data.advancePrep && (
         <p className="note" style={{ marginTop: 12 }}>
           Prep ahead: {data.advancePrep}
@@ -152,6 +154,35 @@ function CookMode({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) 
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Per-serving macros, worked out from the ingredient list. */
+function Nutrition({ recipe }: { recipe: Recipe }) {
+  const m = macrosFor(recipe);
+  if (!m) return null;
+  return (
+    <div className="card nutrition">
+      <div className="nutri-grid">
+        <span>
+          <strong>{m.kcal}</strong>
+          kcal
+        </span>
+        <span>
+          <strong>{m.protein}g</strong>
+          protein
+        </span>
+        <span>
+          <strong>{m.carbs}g</strong>
+          carbs
+        </span>
+        <span>
+          <strong>{m.fat}g</strong>
+          fat
+        </span>
+      </div>
+      <p className="muted small m0">Per serving, roughly. Worked out from the ingredients; frying oil and portion size change it.</p>
     </div>
   );
 }

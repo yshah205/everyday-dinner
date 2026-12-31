@@ -17,6 +17,7 @@ import {
 import type { Household, Plan, Repo } from "./db/repo";
 import { DISH_EMOJI } from "./seed-data";
 import { buildGroceryList, type PantryStatus } from "./engine/grocery";
+import { macrosFor } from "../shared/nutrition";
 import { isAllowed, normalizeName, pickOptions, rankRecipes, resolveDinner, type RankContext } from "./engine/rules";
 import { addDays, isWeeknight, localNow, type LocalNow } from "./engine/time";
 
@@ -39,6 +40,7 @@ export function summarize(r: Recipe): RecipeSummary {
     tags: r.tags,
     emoji: r.emoji ?? DISH_EMOJI[r.id] ?? "🍽️",
     advancePrep: r.advancePrep,
+    macros: macrosFor(r),
   };
 }
 

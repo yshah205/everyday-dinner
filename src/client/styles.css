@@ -1431,3 +1431,64 @@ ol.plain {
     transform: scale(1.04);
   }
 }
+
+/* ---- Macros ---- */
+
+.macros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.macro {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(6px);
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.macro b {
+  font-weight: 800;
+}
+
+.macro.kcal {
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--accent-ink);
+}
+
+.nutrition {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nutri-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  text-align: center;
+}
+
+.nutri-grid span {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.nutri-grid strong {
+  font-family: var(--round);
+  font-size: 22px;
+  color: var(--ink);
+}
+
+.something-else {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}

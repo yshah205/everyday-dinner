@@ -72,6 +72,7 @@ describe("the daily flow", () => {
       for (const c of ["beef", "pork", "poultry", "lamb", "fish", "shellfish", "egg"]) expect(r.contains).not.toContain(c);
     }
     for (const o of t.options) expect(o.recipe.emoji).toMatch(/\S/);
+    for (const o of t.options) expect(o.recipe.macros).toMatchObject({ kcal: expect.any(Number), protein: expect.any(Number) });
     // Same options for every phone.
     expect((await today(MON_MORNING)).options.map((o) => o.recipe.id)).toEqual(t.options.map((o) => o.recipe.id));
   });
