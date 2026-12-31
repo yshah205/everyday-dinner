@@ -5,13 +5,16 @@ import { DEFAULT_SETTINGS, DEV_TOKEN, SEED_MEMBERS, SEED_PANTRY, SEED_RECIPES } 
 export const DEV_HOUSEHOLD_ID = "h-dev";
 
 export async function seedDevHousehold(db: D1Database): Promise<void> {
-  const existing = await db.prepare("SELECT id FROM households WHERE token = ?").bind(DEV_TOKEN).first<{ id: string }>();
-  if (existing) return addNewDishes(db, existing.id);
+  const existing = await db
+    .prepare("SELECT id, json_extract(settings_json, '$.starterVersion') AS v FROM households WHERE token = ?")
+    .bind(DEV_TOKEN)
+    .first<{ id: string; v: string | null }>();
+  if (existing) return existing.v === STARTER_VERSION ? undefined : refreshStarterDishes(db, existing.id);
   const id = DEV_HOUSEHOLD_ID;
   const stmts: D1PreparedStatement[] = [
     db
       .prepare("INSERT INTO households (id, token, name, settings_json) VALUES (?, ?, ?, ?)")
-      .bind(id, DEV_TOKEN, "Our family", JSON.stringify(DEFAULT_SETTINGS)),
+      .bind(id, DEV_TOKEN, "Our family", JSON.stringify({ ...DEFAULT_SETTINGS, starterVersion: STARTER_VERSION })),
   ];
   SEED_MEMBERS.forEach((m, i) =>
     stmts.push(
@@ -32,13 +35,32 @@ export async function seedDevHousehold(db: D1Database): Promise<void> {
   await db.batch(stmts);
 }
 
-/** Dishes added to the starter list later reach a family that already exists (nothing is changed or re-added). */
-async function addNewDishes(db: D1Database, householdId: string): Promise<void> {
-  const row = await db.prepare("SELECT COUNT(*) AS n FROM recipes WHERE household_id = ?").bind(householdId).first<{ n: number }>();
-  if ((row?.n ?? 0) >= SEED_RECIPES.length) return;
-  await db.batch(
-    SEED_RECIPES.map((r) =>
-      db.prepare("INSERT OR IGNORE INTO recipes (id, household_id, data_json) VALUES (?, ?, ?)").bind(r.id, householdId, JSON.stringify(r)),
+/** A fingerprint of the starter dishes: it changes whenever a dish is added or its recipe is improved. */
+const STARTER_VERSION = fingerprint(JSON.stringify(SEED_RECIPES));
+
+/**
+ * Brings a family that already exists up to date with the starter dishes: new ones are added and
+ * improved recipes replace old copies. The family's own choices ("never suggest") are kept.
+ * Runs once per change to the starter list, not on every request.
+ */
+async function refreshStarterDishes(db: D1Database, householdId: string): Promise<void> {
+  await db.batch([
+    ...SEED_RECIPES.map((r) =>
+      db
+        .prepare(
+          `INSERT INTO recipes (id, household_id, data_json) VALUES (?, ?, ?)
+           ON CONFLICT (household_id, id) DO UPDATE SET data_json = excluded.data_json`,
+        )
+        .bind(r.id, householdId, JSON.stringify(r)),
     ),
-  );
+    db
+      .prepare("UPDATE households SET settings_json = json_set(settings_json, '$.starterVersion', ?) WHERE id = ?")
+      .bind(STARTER_VERSION, householdId),
+  ]);
+}
+
+function fingerprint(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36) + ":" + text.length;
 }

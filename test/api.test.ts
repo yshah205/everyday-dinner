@@ -691,13 +691,26 @@ describe("new starter dishes", () => {
   type Row = { recipe: { id: string; macros: unknown }; allowed: boolean; never: boolean };
   const recipes = async () => (await call("/recipes", MON_MORNING)).json as Row[];
 
-  it("reach a family that already exists, without undoing its choices", async () => {
+  it("reach a family that already exists, and improved recipes replace old copies, without undoing its choices", async () => {
+    const db = (env as { DB: D1Database }).DB;
     await call("/never", MON_MORNING, { body: { recipeId: "poha" } });
-    await (env as { DB: D1Database }).DB.prepare("DELETE FROM recipes WHERE id = 'egg-bhurji'").run();
+    // Pretend this family was set up before egg bhurji existed and has an old copy of poha.
+    await db.prepare("DELETE FROM recipes WHERE id = 'egg-bhurji'").run();
+    await db.prepare(`UPDATE recipes SET data_json = json_set(data_json, '$.name', 'Old poha') WHERE id = 'poha'`).run();
+    await db.prepare(`UPDATE households SET settings_json = json_set(settings_json, '$.starterVersion', 'old')`).run();
     const all = await recipes();
     expect(all.find((x) => x.recipe.id === "egg-bhurji")).toBeTruthy();
-    expect(all.find((x) => x.recipe.id === "poha")!.never).toBe(true);
+    const poha = all.find((x) => x.recipe.id === "poha")!;
+    expect(poha.never).toBe(true);
+    expect((poha.recipe as unknown as { name: string }).name).toBe("Kanda poha");
     expect(all).toHaveLength(SEED_RECIPES.length);
+  });
+
+  it("leaves the dishes alone once a family is up to date", async () => {
+    const db = (env as { DB: D1Database }).DB;
+    await recipes();
+    await db.prepare("DELETE FROM recipes WHERE id = 'egg-bhurji'").run();
+    expect((await recipes()).find((x) => x.recipe.id === "egg-bhurji")).toBeUndefined();
   });
 
   it("suggests egg bhurji only while everyone eats eggs, and knows its macros", async () => {
