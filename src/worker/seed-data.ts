@@ -26,12 +26,12 @@ const local = import.meta.glob<{ FAMILY_NAMES: string[] }>("./family.local.ts", 
 const names: string[] = Object.values(local)[0]?.FAMILY_NAMES ?? [];
 const nameOf = (i: number) => names[i] ?? `Person ${i + 1}`;
 
-// The whole family is vegetarian (no meat, fish or eggs; dairy is fine). Nobody is the set cook.
+// The whole family is vegetarian and eats eggs (no meat or fish; dairy is fine). Nobody is the set cook.
 export const SEED_MEMBERS: Member[] = [0, 1, 2, 3, 4].map((i) => ({
   id: `m${i + 1}`,
   name: nameOf(i),
   isCook: false,
-  diet: "vegetarian",
+  diet: "eggetarian",
   allergies: [],
   avoid: [],
   dislikes: [],
@@ -249,6 +249,13 @@ export const SEED_RECIPES: Recipe[] = [
     steps: ["Make spiced potato filling and shape into balls.", "Dip in besan batter and deep-fry.", "Fill pav with chutneys and a vada."],
   }),
 
+  r({
+    id: "egg-bhurji", name: "Egg bhurji with pav", cuisine: "Mumbai street food", mainIngredient: "eggs",
+    prepMin: 10, cookMin: 15, difficulty: "easy", tags: ["quick", "spicy"], contains: ["egg", "dairy"],
+    ingredients: [{ name: "eggs", qty: 10, allergens: ["egg"] }, onion(2), tomatoes(2), greenChilies, { name: "pav bhaji masala", qty: 1, unit: "tbsp" }, { name: "butter", qty: 3, unit: "tbsp", allergens: ["dairy"] }, cilantro, pav],
+    steps: ["Melt butter; fry onion and green chilies until soft.", "Add tomatoes, turmeric, chili powder, pav bhaji masala and salt; cook until mushy.", "Pour in beaten eggs and scramble on low heat until just set.", "Finish with cilantro; serve with buttered, toasted pav."],
+  }),
+
   // ---- Indo-Chinese ----
   r({
     id: "hakka-noodles", name: "Veg hakka noodles", cuisine: "Indo-Chinese", mainIngredient: "noodles",
@@ -277,6 +284,6 @@ export const DISH_EMOJI: Record<string, string> = {
   "kadhi-pakora": "🥛", "aloo-paratha": "🫓", "matar-mushroom": "🍄", "veg-biryani": "🍛",
   "khichdi-kadhi": "🥘", "sev-tameta": "🍅", "thepla": "🌿", "handvo": "🥮",
   "masala-dosa": "🥞", "sambar-rice": "🥣", "lemon-rice": "🍋", "upma": "🍚",
-  "pav-bhaji": "🍞", "poha": "🥜", "misal-pav": "🌶️", "vada-pav": "🍔",
+  "pav-bhaji": "🍞", "poha": "🥜", "misal-pav": "🌶️", "vada-pav": "🍔", "egg-bhurji": "🍳",
   "hakka-noodles": "🍜", "veg-manchurian": "🥡", "chilli-paneer": "🥢",
 };

@@ -5,8 +5,8 @@ import { DEFAULT_SETTINGS, DEV_TOKEN, SEED_MEMBERS, SEED_PANTRY, SEED_RECIPES } 
 export const DEV_HOUSEHOLD_ID = "h-dev";
 
 export async function seedDevHousehold(db: D1Database): Promise<void> {
-  const existing = await db.prepare("SELECT id FROM households WHERE token = ?").bind(DEV_TOKEN).first();
-  if (existing) return;
+  const existing = await db.prepare("SELECT id FROM households WHERE token = ?").bind(DEV_TOKEN).first<{ id: string }>();
+  if (existing) return addNewDishes(db, existing.id);
   const id = DEV_HOUSEHOLD_ID;
   const stmts: D1PreparedStatement[] = [
     db
@@ -30,4 +30,15 @@ export async function seedDevHousehold(db: D1Database): Promise<void> {
     stmts.push(db.prepare("INSERT INTO pantry (household_id, name, status) VALUES (?, ?, ?)").bind(id, name, status));
   }
   await db.batch(stmts);
+}
+
+/** Dishes added to the starter list later reach a family that already exists (nothing is changed or re-added). */
+async function addNewDishes(db: D1Database, householdId: string): Promise<void> {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM recipes WHERE household_id = ?").bind(householdId).first<{ n: number }>();
+  if ((row?.n ?? 0) >= SEED_RECIPES.length) return;
+  await db.batch(
+    SEED_RECIPES.map((r) =>
+      db.prepare("INSERT OR IGNORE INTO recipes (id, household_id, data_json) VALUES (?, ?, ?)").bind(r.id, householdId, JSON.stringify(r)),
+    ),
+  );
 }

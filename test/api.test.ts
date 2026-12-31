@@ -1,7 +1,7 @@
 // End-to-end API tests: real Worker, real (local, isolated) D1 database, a controlled clock.
 // Household timezone is America/New_York; Jan 2027 is EST (UTC−5).
 
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { TodayView } from "../src/shared/types";
 import { SEED_RECIPES } from "../src/worker/seed-data";
@@ -72,8 +72,8 @@ describe("the daily flow", () => {
     expect(new Set(t.options.slice(0, 5).map((o) => o.recipe.cuisine)).size).toBe(5);
     for (const o of t.options) {
       const r = recipe(o.recipe.id);
-      // The family is vegetarian: no meat, fish or eggs.
-      for (const c of ["beef", "pork", "poultry", "lamb", "fish", "shellfish", "egg"]) expect(r.contains).not.toContain(c);
+      // The family is vegetarian and eats eggs: no meat or fish.
+      for (const c of ["beef", "pork", "poultry", "lamb", "fish", "shellfish"]) expect(r.contains).not.toContain(c);
     }
     for (const o of t.options) expect(o.recipe.emoji).toMatch(/\S/);
     for (const o of t.options) expect(o.recipe.macros).toMatchObject({ kcal: expect.any(Number), protein: expect.any(Number) });
@@ -684,5 +684,28 @@ describe("the family PIN", () => {
       const text = (await raw(path, { cookie: phone })).text;
       expect(text, path).not.toMatch(/"salt"|"hash"|"pin":\{/);
     }
+  });
+});
+
+describe("new starter dishes", () => {
+  type Row = { recipe: { id: string; macros: unknown }; allowed: boolean; never: boolean };
+  const recipes = async () => (await call("/recipes", MON_MORNING)).json as Row[];
+
+  it("reach a family that already exists, without undoing its choices", async () => {
+    await call("/never", MON_MORNING, { body: { recipeId: "poha" } });
+    await (env as { DB: D1Database }).DB.prepare("DELETE FROM recipes WHERE id = 'egg-bhurji'").run();
+    const all = await recipes();
+    expect(all.find((x) => x.recipe.id === "egg-bhurji")).toBeTruthy();
+    expect(all.find((x) => x.recipe.id === "poha")!.never).toBe(true);
+    expect(all).toHaveLength(SEED_RECIPES.length);
+  });
+
+  it("suggests egg bhurji only while everyone eats eggs, and knows its macros", async () => {
+    const egg = async () => (await recipes()).find((x) => x.recipe.id === "egg-bhurji")!;
+    expect((await egg()).allowed).toBe(true); // the family eats eggs
+    expect((await egg()).recipe.macros).not.toBeNull();
+    const members = (await call("/members", MON_MORNING)).json as { id: string; diet: string }[];
+    await call(`/members/${members[2].id}`, MON_MORNING, { method: "PUT", body: { ...members[2], diet: "vegetarian" } });
+    expect((await egg()).allowed).toBe(false); // one person stops eating eggs
   });
 });

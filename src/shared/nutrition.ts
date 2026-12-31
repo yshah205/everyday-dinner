@@ -54,6 +54,7 @@ export const NUTRITION: Record<string, Row> = {
   "garlic|cloves": [4, 0.2, 1, 0],
   "ghee|tbsp": [112, 0, 0, 12.7],
   "ginger|inch": [2, 0, 0.4, 0],
+  "eggs|": [72, 6.3, 0.4, 4.8],
   "green chilies|": [2, 0.1, 0.4, 0],
   "green chutney|cup": [80, 4, 14, 1.5],
   "green peas|cup": [117, 8, 21, 0.6],

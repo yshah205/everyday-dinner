@@ -39,6 +39,11 @@ export const DISH_PHOTOS: Record<string, PhotoCredit> = {
     "license": "CC BY-SA 4.0",
     "source": "https://commons.wikimedia.org/wiki/File:Dal_Tadka-Delhi.jpg"
   },
+  "egg-bhurji": {
+    "artist": "Cloud2225",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Egg_bhurji_with_pav_and_a_slice_of_mango.jpg"
+  },
   "hakka-noodles": {
     "artist": "SGUae",
     "license": "CC BY 4.0",
