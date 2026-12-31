@@ -16,6 +16,7 @@ export function Recipes() {
   if (!recipes.data) return <p className="muted">{recipes.error ?? "Loading…"}</p>;
 
   const all = recipes.data.filter((r) => !r.never);
+  const switchedOff = recipes.data.filter((r) => r.never);
   const cuisines = [...new Set(all.map((r) => r.recipe.cuisine))].sort();
   const query = q.trim().toLowerCase();
   const shown = all.filter(({ recipe }) => {
@@ -61,6 +62,19 @@ export function Recipes() {
         ))}
       </div>
       {shown.length === 0 && <p className="muted">No dishes match.</p>}
+      {switchedOff.length > 0 && (
+        <section className="section">
+          <h2>Never suggested</h2>
+          <p className="muted small">Tap one to start suggesting it again.</p>
+          <div className="row wrap">
+            {switchedOff.map(({ recipe }) => (
+              <button key={recipe.id} className="chip" onClick={() => navigate(`${base}/recipe/${recipe.id}`)}>
+                {recipe.emoji} {recipe.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }

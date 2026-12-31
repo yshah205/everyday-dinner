@@ -220,6 +220,18 @@ describe("when none of the options fit", () => {
     expect((await call("/never", MON_MORNING, { body: { recipeId: target } })).status).toBe(200);
     expect((await today(MON_MORNING)).options.map((o) => o.recipe.id)).not.toContain(target);
   });
+
+  it("shows a dish is switched off, and can start suggesting it again", async () => {
+    const dish = async () => (await call("/recipes/poha", MON_MORNING)).json as { never: boolean };
+    const listed = async () => ((await call("/recipes", MON_MORNING)).json as { recipe: { id: string }; never: boolean }[]).find((r) => r.recipe.id === "poha")!;
+    expect((await dish()).never).toBe(false);
+    await call("/never", MON_MORNING, { body: { recipeId: "poha" } });
+    expect((await dish()).never).toBe(true);
+    expect((await listed()).never).toBe(true);
+    expect((await call("/never", MON_MORNING, { body: { recipeId: "poha", never: false } })).status).toBe(200);
+    expect((await dish()).never).toBe(false);
+    expect((await listed()).never).toBe(false);
+  });
 });
 
 describe("nights off and groceries", () => {

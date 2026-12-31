@@ -128,7 +128,9 @@ function describe(m: Member): string {
   if (m.allergies.length) parts.push(`allergic to ${m.allergies.join(", ")}`);
   if (m.avoid.length) parts.push(`doesn't eat ${m.avoid.join(", ")}`);
   if (m.dislikes.length) parts.push(`dislikes ${m.dislikes.join(", ")}`);
-  return parts.length ? parts.join(" · ") : "Eats everything vegetarian";
+  if (!parts.length) return "Eats everything vegetarian";
+  const text = parts.join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function toggle<T>(list: T[], item: T): T[] {

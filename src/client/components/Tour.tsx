@@ -26,8 +26,8 @@ const steps = (name: string): Step[] => [
     title: "Swipe the dishes",
     text: (
       <>
-        Swipe <strong>right</strong> if you'd happily eat it, <strong>left</strong> if not. Or tap 👍 and 👎. There are about 8
-        cards a day.
+        Swipe <strong>right</strong> if you'd happily eat it, <strong>left</strong> if not. Or tap 👍 and 👎. Each day starts
+        with 4 dishes.
       </>
     ),
   },

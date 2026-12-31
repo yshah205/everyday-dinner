@@ -211,7 +211,7 @@ family.post("/rate", async (c) => {
 });
 family.post("/never", async (c) => {
   const b = await body(c);
-  await c.var.service.never(b.recipeId);
+  await c.var.service.never(b.recipeId, b.never !== false);
   return ok(c);
 });
 family.post("/grocery", async (c) => {

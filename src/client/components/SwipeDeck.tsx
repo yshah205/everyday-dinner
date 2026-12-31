@@ -41,19 +41,33 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
   }, [api, card?.recipe.id]);
   const position = card ? t.options.indexOf(card) + 1 : t.options.length;
 
-  const swipe = (o: OptionView, yes: boolean) => {
+  // If an answer doesn't reach the server (no internet), put the card back so nothing is lost silently.
+  const forget = (id: string) =>
+    setLocal((l) => {
+      const { [id]: _, ...rest } = l;
+      return rest;
+    });
+  const swipe = async (o: OptionView, yes: boolean) => {
+    const was = review;
     setLocal((l) => ({ ...l, [o.recipe.id]: yes }));
     setUndo((u) => [...u, o.recipe.id]);
     if (review !== null) setReview(review + 1 >= t.options.length ? null : review + 1);
-    run(() => api.swipe(me, o.recipe.id, yes), refresh);
+    if (await run(() => api.swipe(me, o.recipe.id, yes), refresh)) return;
+    forget(o.recipe.id);
+    setUndo((u) => u.filter((id) => id !== o.recipe.id));
+    setReview(was);
   };
-  const takeBack = () => {
+  const takeBack = async () => {
     const id = undo[undo.length - 1];
     if (!id) return;
+    const was = review;
     setUndo((u) => u.slice(0, -1));
     setLocal((l) => ({ ...l, [id]: null }));
     if (review !== null) setReview(Math.max(0, review - 1));
-    run(() => api.swipe(me, id, null), refresh);
+    if (await run(() => api.swipe(me, id, null), refresh)) return;
+    forget(id);
+    setUndo((u) => [...u, id]);
+    setReview(was);
   };
 
   const finished = new Set(t.swipedAll);
@@ -68,7 +82,7 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
       </div>
       {card ? (
         <>
-          <Card key={card.recipe.id} o={card} people={people} me={me} today={t.date} lastHadText={lastHadText} onSwipe={(yes) => swipe(card, yes)} onOpen={() => navigate(`${base}/recipe/${card.recipe.id}`)} />
+          <Card key={card.recipe.id} o={card} people={people} me={me} today={t.date} lastHadText={lastHadText} onSwipe={(yes) => swipe(card, yes)} onOpen={() => navigate(`${base}/recipe/${card.recipe.id}`)} earlier={review !== null ? answer(card) : undefined} />
           <div className="swipe-buttons">
             <button className="round-btn no" onClick={() => swipe(card, false)} aria-label={`No to ${card.recipe.name}`}>
               👎
@@ -84,6 +98,11 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
             </button>
           </div>
           <p className="muted small center m0">Swipe right for yes, left for no</p>
+          {review !== null && (
+            <button className="link quiet" onClick={() => setReview(null)}>
+              Done changing answers
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -138,8 +157,10 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
 }
 
 /** One card you can drag. Past SWIPE_AT it flies off and counts as an answer. */
-function Card({ o, people, me, today, lastHadText, onSwipe, onOpen }: {
+function Card({ o, people, me, today, lastHadText, onSwipe, onOpen, earlier }: {
   o: OptionView;
+  /** While changing your answers: what you said last time. */
+  earlier?: boolean;
   people: Person[];
   me: string;
   today: string;
@@ -198,6 +219,7 @@ function Card({ o, people, me, today, lastHadText, onSwipe, onOpen }: {
             {o.recipe.totalMin} min · {o.recipe.difficulty} · {o.recipe.cuisine}
           </span>
           {o.lastHad && <span className="tile-meta">{lastHadText(o.lastHad, today)}</span>}
+          {earlier !== undefined && <span className={`earlier ${earlier ? "yes" : "no"}`}>You said {earlier ? "yes 👍" : "no 👎"} before</span>}
           <MacroRow r={o.recipe} />
         </div>
       </div>
@@ -258,7 +280,7 @@ function TopPicks({ t, people }: { t: TodayView; people: Person[] }) {
     .map((o, i) => ({ o, i, n: new Set([...o.yes, ...o.votes]).size }))
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n || a.i - b.i)
-    .slice(0, 3);
+    .slice(0, 5); // room for a dish someone just suggested, even on a tie
   if (ranked.length === 0) {
     return <p className="card muted m0">Nobody has said yes to anything yet. Try "None of these" below for more ideas.</p>;
   }

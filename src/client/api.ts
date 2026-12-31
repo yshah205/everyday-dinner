@@ -23,10 +23,20 @@ function failed(res: Response, data: unknown, fallback: string): never {
   throw new ApiError(message, res.status);
 }
 
+/** No answer from the server at all (no signal, Wi-Fi dropped): say so plainly. */
+const OFFLINE = "No internet connection, so that didn't save. Try again when you're back online.";
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new ApiError(OFFLINE, 0);
+  }
+}
+
 async function request<T>(token: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (debugNow) headers["x-debug-now"] = debugNow;
-  const res = await fetch(`/api/h/${encodeURIComponent(token)}${path}`, {
+  const res = await send(`/api/h/${encodeURIComponent(token)}${path}`, {
     method: init?.method ?? (init?.body !== undefined ? "POST" : "GET"),
     headers,
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -40,7 +50,7 @@ async function request<T>(token: string, path: string, init?: { method?: string;
 async function upload(token: string, path: string, photo: Blob): Promise<void> {
   const headers: Record<string, string> = { "content-type": photo.type };
   if (debugNow) headers["x-debug-now"] = debugNow;
-  const res = await fetch(`/api/h/${encodeURIComponent(token)}${path}`, { method: "PUT", headers, body: photo });
+  const res = await send(`/api/h/${encodeURIComponent(token)}${path}`, { method: "PUT", headers, body: photo });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) failed(res, data, "Upload failed");
 }
@@ -61,10 +71,10 @@ export const api = (token: string) => ({
   decide: (memberId: string) => request(token, "/decide", { body: { memberId } }),
   undecide: (memberId: string) => request(token, "/undecide", { body: { memberId } }),
   rate: (memberId: string, score: RatingScore, date?: string) => request(token, "/rate", { body: { memberId, score, date } }),
-  never: (recipeId: string) => request(token, "/never", { body: { recipeId } }),
+  never: (recipeId: string, never = true) => request(token, "/never", { body: { recipeId, never } }),
   checkGrocery: (key: string, checked: boolean) => request(token, "/grocery", { body: { key, checked } }),
   recipes: () => request<{ recipe: RecipeSummary; allowed: boolean; never: boolean }[]>(token, "/recipes"),
-  recipe: (id: string) => request<Recipe>(token, `/recipes/${encodeURIComponent(id)}`),
+  recipe: (id: string) => request<Recipe & { never?: boolean }>(token, `/recipes/${encodeURIComponent(id)}`),
   members: () => request<Member[]>(token, "/members"),
   diary: (month?: string) => request<DiaryView>(token, `/diary${month ? `?month=${month}` : ""}`),
   addPhoto: (memberId: string, date: string, photo: Blob) =>

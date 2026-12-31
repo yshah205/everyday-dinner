@@ -429,10 +429,12 @@ export class DinnerService {
     await this.repo.setRating(this.h.id, plan.date, m.id, score as RatingScore);
   }
 
-  async never(recipeId: unknown): Promise<void> {
-    if (typeof recipeId !== "string" || !(await this.repo.setNever(this.h.id, recipeId, true))) {
+  /** Stop suggesting a dish (on = true), or start suggesting it again (on = false). */
+  async never(recipeId: unknown, on = true): Promise<void> {
+    if (typeof recipeId !== "string" || !(await this.repo.setNever(this.h.id, recipeId, on))) {
       throw new HttpError(404, "Unknown dish");
     }
+    if (!on) return;
     const plan = await this.repo.plan(this.h.id, this.local.date);
     if (plan?.status === "open" && plan.optionIds.includes(recipeId)) {
       await this.repo.savePlan(this.h.id, { ...plan, optionIds: plan.optionIds.filter((id) => id !== recipeId) });
@@ -462,11 +464,11 @@ export class DinnerService {
       .sort((a, b) => a.recipe.name.localeCompare(b.recipe.name));
   }
 
-  async recipe(id: string): Promise<Recipe> {
+  async recipe(id: string): Promise<Recipe & { never: boolean }> {
     const data = await this.load();
     const r = data.recipes.get(id);
     if (!r) throw new HttpError(404, "Unknown dish");
-    return r;
+    return { ...r, never: data.neverIds.has(id) };
   }
 
   async members(): Promise<Member[]> {

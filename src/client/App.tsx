@@ -18,7 +18,7 @@ interface Ctx {
   me: string;
   setMe: (id: string | null) => void;
   /** Runs an action and shows its error, if any, as a short message. */
-  run: (action: () => Promise<unknown>, after?: () => void) => Promise<void>;
+  run: (action: () => Promise<unknown>, after?: () => void) => Promise<boolean>;
   base: string;
   /** Shows the welcome tour again. */
   showTour: () => void;
@@ -34,7 +34,15 @@ export function App() {
   return <FamilyApp key={match[1]} token={decodeURIComponent(match[1])} sub={match[2] ?? "/"} />;
 }
 
+/** The last family link opened on this phone, so the bare address (or a Home Screen icon) can go straight there. */
+const LAST_FAMILY = "ed:last-family";
+
 function Landing() {
+  const last = localStorage.getItem(LAST_FAMILY);
+  useEffect(() => {
+    if (last) navigate(`/h/${encodeURIComponent(last)}`);
+  }, [last]);
+  if (last) return null;
   return (
     <main className="page landing">
       <h1>Everyday Dinner</h1>
@@ -49,6 +57,7 @@ function Landing() {
 }
 
 function FamilyApp({ token, sub }: { token: string; sub: string }) {
+  useEffect(() => localStorage.setItem(LAST_FAMILY, token), [token]);
   const client = useMemo(() => api(token), [token]);
   const [me, setMe] = useMe(token);
   const [toast, setToast] = useState<string | null>(null);
@@ -63,13 +72,16 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
     return () => window.removeEventListener(LOCKED_EVENT, lock);
   }, [client]);
 
-  const run = useCallback(async (action: () => Promise<unknown>, after?: () => void) => {
+  /** Runs an action and shows any problem in a short message. Resolves false if it didn't work. */
+  const run = useCallback(async (action: () => Promise<unknown>, after?: () => void): Promise<boolean> => {
     try {
       await action();
       after?.();
+      return true;
     } catch (e) {
       setToast(e instanceof Error ? e.message : "Something went wrong");
-      setTimeout(() => setToast(null), 3500);
+      setTimeout(() => setToast(null), 5000);
+      return false;
     }
   }, []);
 

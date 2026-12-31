@@ -10,7 +10,7 @@ import { DishPhoto, PhotoCredit } from "../components/DishPhoto";
 import { navigate, useLive } from "../state";
 
 /** Recipes fetched ahead of time (a card on screen fetches its recipe), so tapping it opens instantly. */
-const cache = new Map<string, Recipe>();
+const cache = new Map<string, Recipe & { never?: boolean }>();
 export function prefetchRecipe(api: Api, id: string) {
   if (!cache.has(id)) api.recipe(id).then((r) => cache.set(id, r), () => {});
 }
@@ -64,7 +64,7 @@ export function RecipePage({ id }: { id: string }) {
         <button className="btn primary wide" onClick={() => setCooking(true)}>
           👩‍🍳 Start cooking
         </button>
-        {voting && !onTonight && (
+        {voting && !onTonight && !data.never && (
           <button className="btn wide" onClick={() => run(() => api.propose(me, data.id), () => navigate(base))}>
             Suggest for tonight
           </button>
@@ -84,7 +84,14 @@ export function RecipePage({ id }: { id: string }) {
       </section>
       <PhotoCredit id={data.id} />
       <div className="section">
-        {confirmNever ? (
+        {data.never ? (
+          <div className="confirm">
+            <p className="m0">This dish is never suggested.</p>
+            <button className="btn wide" onClick={() => run(() => api.never(data.id, false), live.refresh)}>
+              Suggest it again
+            </button>
+          </div>
+        ) : confirmNever ? (
           <div className="confirm">
             <p className="m0">Stop suggesting {data.name}?</p>
             <div className="row">
