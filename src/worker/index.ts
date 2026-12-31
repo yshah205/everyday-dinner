@@ -111,7 +111,11 @@ async function requirePin(pin: PinRecord, tried: unknown): Promise<void> {
 
 family.get("/access", async (c) => {
   const pin = c.var.household.settings.pin;
-  return c.json({ pinSet: !!pin, unlocked: !pin || (await keyMatches(pin, phoneKey(c))) });
+  const unlocked = !pin || (await keyMatches(pin, phoneKey(c)));
+  // The app checks this each time it opens: renew the phone's year so a phone in use is never asked again.
+  const cookie = getCookie(c, cookieName(c.var.household.token));
+  if (pin && unlocked && cookie) await rememberPhone(c, cookie);
+  return c.json({ pinSet: !!pin, unlocked });
 });
 
 family.post("/unlock", async (c) => {

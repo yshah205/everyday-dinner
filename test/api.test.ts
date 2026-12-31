@@ -638,6 +638,15 @@ describe("the family PIN", () => {
     expect(JSON.parse((await raw("/access", { cookie: cookieOf(ok.cookie) })).text).unlocked).toBe(true);
   });
 
+  it("renews a remembered phone each time the app opens, but not a stranger", async () => {
+    const set = await raw("/pin", { method: "PUT", body: { next: "4821" } });
+    const renewed = await raw("/access", { cookie: cookieOf(set.cookie) });
+    expect(renewed.cookie).toMatch(/Max-Age=31536000/);
+    expect(cookieOf(renewed.cookie)).toBe(cookieOf(set.cookie));
+    expect((await raw("/access")).cookie ?? "").toBe("");
+    expect((await raw("/access", { cookie: "ed_key_dev-family=" + "0".repeat(64) })).cookie ?? "").toBe("");
+  });
+
   it("never locks anyone out: the right PIN still works after many wrong tries", async () => {
     await raw("/pin", { method: "PUT", body: { next: "4821" } });
     for (let i = 0; i < 12; i++) expect((await raw("/unlock", { body: { pin: "0000" } })).status).toBe(401);
