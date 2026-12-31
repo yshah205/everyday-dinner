@@ -10,7 +10,8 @@ import { DishPhoto } from "./DishPhoto";
 import { Faces, toPeople, type Person } from "./People";
 
 const MOOD_LABELS: Record<Mood, string> = { light: "🥗 Something light", quick: "⚡ Quick", filling: "🍛 Filling", spicy: "🌶️ Spicy" };
-const SWIPE_AT = 90; // px of drag that counts as a swipe
+const SWIPE_AT = 90;
+const TAP_SLOP = 8; // px a finger can wobble and still count as a tap // px of drag that counts as a swipe
 
 type Props = { t: TodayView; refresh: () => Promise<void>; lastHadText: (date: string, today: string) => string };
 
@@ -58,7 +59,7 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
       </div>
       {card ? (
         <>
-          <Card key={card.recipe.id} o={card} people={people} me={me} today={t.date} lastHadText={lastHadText} onSwipe={(yes) => swipe(card, yes)} />
+          <Card key={card.recipe.id} o={card} people={people} me={me} today={t.date} lastHadText={lastHadText} onSwipe={(yes) => swipe(card, yes)} onOpen={() => navigate(`${base}/recipe/${card.recipe.id}`)} />
           <div className="swipe-buttons">
             <button className="round-btn no" onClick={() => swipe(card, false)} aria-label={`No to ${card.recipe.name}`}>
               👎
@@ -127,28 +128,38 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
 }
 
 /** One card you can drag. Past SWIPE_AT it flies off and counts as an answer. */
-function Card({ o, people, me, today, lastHadText, onSwipe }: {
+function Card({ o, people, me, today, lastHadText, onSwipe, onOpen }: {
   o: OptionView;
   people: Person[];
   me: string;
   today: string;
   lastHadText: (date: string, today: string) => string;
   onSwipe: (yes: boolean) => void;
+  /** A tap (no drag) opens the dish's details. */
+  onOpen: () => void;
 }) {
   const [dx, setDx] = useState(0);
   const start = useRef<{ x: number; y: number } | null>(null);
 
+  const moved = useRef(0); // furthest the finger got from where it started
   const down = (e: PointerEvent) => {
     start.current = { x: e.clientX, y: e.clientY };
+    moved.current = 0;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const move = (e: PointerEvent) => {
-    if (start.current) setDx(e.clientX - start.current.x);
+    if (!start.current) return;
+    moved.current = Math.max(moved.current, Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y));
+    setDx(e.clientX - start.current.x);
   };
   // Saves the answer the moment you let go (no waiting on a timer), so a swipe can never get lost.
-  const up = () => {
+  const up = (e: PointerEvent) => {
     if (!start.current) return; // pointerup and pointercancel can both arrive
     start.current = null;
+    if (e.type === "pointerup" && moved.current < TAP_SLOP) {
+      setDx(0);
+      return onOpen();
+    }
     if (Math.abs(dx) < SWIPE_AT) return setDx(0);
     onSwipe(dx > 0);
   };
