@@ -1,0 +1,365 @@
+// The app's behavior: turns the clock + stored data into today's plan, and handles every action.
+
+import {
+  MOODS,
+  RATING_SCORES,
+  type Member,
+  type Mood,
+  type RatingScore,
+  type Recipe,
+  type RecipeSummary,
+  type TodayView,
+  type WidgetView,
+} from "../shared/types";
+import type { Household, Plan, Repo } from "./db/repo";
+import { buildGroceryList, type PantryStatus } from "./engine/grocery";
+import { isAllowed, normalizeName, pickOptions, rankRecipes, resolveDinner, type RankContext } from "./engine/rules";
+import { addDays, isWeeknight, localNow, toMinutes, type LocalNow } from "./engine/time";
+
+export class HttpError extends Error {
+  constructor(
+    public status: 400 | 404 | 409,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function summarize(r: Recipe): RecipeSummary {
+  return {
+    id: r.id,
+    name: r.name,
+    cuisine: r.cuisine,
+    totalMin: r.totalMin,
+    difficulty: r.difficulty,
+    tags: r.tags,
+    advancePrep: r.advancePrep,
+  };
+}
+
+interface Loaded {
+  members: Member[];
+  recipes: Map<string, Recipe>;
+  neverIds: Set<string>;
+}
+
+export class DinnerService {
+  private local: LocalNow;
+
+  constructor(
+    private repo: Repo,
+    private h: Household,
+    now: Date,
+  ) {
+    this.local = localNow(now, h.settings.timezone);
+  }
+
+  private async load(): Promise<Loaded> {
+    const [members, stored] = await Promise.all([this.repo.members(this.h.id), this.repo.recipes(this.h.id)]);
+    return {
+      members,
+      recipes: new Map(stored.map((s) => [s.recipe.id, s.recipe])),
+      neverIds: new Set(stored.filter((s) => s.never).map((s) => s.recipe.id)),
+    };
+  }
+
+  private async rankContext(data: Loaded): Promise<RankContext> {
+    const { date, weekday } = this.local;
+    const since = addDays(date, -this.h.settings.noRepeatDays);
+    const [cooked, ratings, pantry] = await Promise.all([
+      this.repo.cookedSince(this.h.id, "0000-00-00"),
+      this.repo.ratingsByRecipe(this.h.id),
+      this.repo.pantry(this.h.id),
+    ]);
+    return {
+      date,
+      weeknight: isWeeknight(weekday),
+      weeknightMaxMin: this.h.settings.weeknightMaxMin,
+      members: data.members,
+      recentIds: new Set(cooked.filter((c) => c.date >= since && c.date < date).map((c) => c.recipeId)),
+      neverIds: data.neverIds,
+      cookedIds: new Set(cooked.filter((c) => c.date < date).map((c) => c.recipeId)),
+      ratings,
+      pantryHave: new Set([...pantry].filter(([, s]) => s === "have").map(([n]) => n)),
+    };
+  }
+
+  private async ranked(data: Loaded): Promise<Recipe[]> {
+    return rankRecipes([...data.recipes.values()], await this.rankContext(data));
+  }
+
+  private get minutes() {
+    return this.local.minutes;
+  }
+
+  private async lockPlan(plan: Plan, data: Loaded): Promise<Plan> {
+    const votes = await this.repo.votes(this.h.id, plan.date);
+    const cookIds = new Set(data.members.filter((m) => m.isCook).map((m) => m.id));
+    const result = resolveDinner(plan.optionIds, votes, cookIds);
+    const locked: Plan = {
+      ...plan,
+      status: "locked",
+      chosenId: result?.recipeId ?? null,
+      lockReason: result?.reason ?? "No dishes fit everyone's diets and allergies",
+    };
+    await this.repo.savePlan(this.h.id, locked);
+    const chosen = locked.chosenId ? data.recipes.get(locked.chosenId) : undefined;
+    const pantry = await this.repo.pantry(this.h.id);
+    await this.repo.replaceGrocery(this.h.id, plan.date, chosen ? buildGroceryList([chosen], pantry) : []);
+    return locked;
+  }
+
+  private async newOptions(data: Loaded): Promise<string[]> {
+    return pickOptions(await this.ranked(data), { count: 3 }).map((r) => r.id);
+  }
+
+  /**
+   * Brings today up to date with the clock: locks any forgotten earlier days,
+   * creates today's options once it's options time, and locks at lock time.
+   */
+  async ensureToday(data?: Loaded): Promise<{ plan: Plan | null; data: Loaded }> {
+    data ??= await this.load();
+    for (const old of await this.repo.openPlansBefore(this.h.id, this.local.date)) await this.lockPlan(old, data);
+    let plan = await this.repo.plan(this.h.id, this.local.date);
+    if (!plan && this.minutes >= toMinutes(this.h.settings.optionsTime)) {
+      plan = await this.repo.createPlanIfMissing(this.h.id, {
+        date: this.local.date,
+        status: "open",
+        optionIds: await this.newOptions(data),
+        otherRounds: 0,
+        chosenId: null,
+        lockReason: null,
+        offReason: null,
+      });
+    }
+    if (plan?.status === "open" && this.minutes >= toMinutes(this.h.settings.lockTime)) {
+      plan = await this.lockPlan(plan, data);
+    }
+    return { plan, data };
+  }
+
+  async today(): Promise<TodayView> {
+    const { plan, data } = await this.ensureToday();
+    const date = this.local.date;
+    const [votes, grocery, ratings] = await Promise.all([
+      this.repo.votes(this.h.id, date),
+      this.repo.grocery(this.h.id, date),
+      this.repo.ratings(this.h.id, date),
+    ]);
+    const phase = !plan
+      ? "early"
+      : plan.status === "off"
+        ? "off"
+        : plan.status === "open"
+          ? "voting"
+          : this.minutes >= toMinutes(this.h.settings.dinnerTime)
+            ? "evening"
+            : "locked";
+    const chosen = plan?.chosenId ? data.recipes.get(plan.chosenId) : undefined;
+    return {
+      date,
+      phase,
+      times: {
+        optionsTime: this.h.settings.optionsTime,
+        lockTime: this.h.settings.lockTime,
+        dinnerTime: this.h.settings.dinnerTime,
+      },
+      members: data.members.map((m) => ({ id: m.id, name: m.name, isCook: m.isCook })),
+      options: (plan?.optionIds ?? [])
+        .map((id) => data.recipes.get(id))
+        .filter((r): r is Recipe => !!r)
+        .map((r) => ({ recipe: summarize(r), votes: votes.filter((v) => v.recipeId === r.id).map((v) => v.memberId) })),
+      canAskOthers: plan?.status === "open" && plan.otherRounds < 2,
+      chosen: chosen ? summarize(chosen) : null,
+      lockReason: plan?.lockReason ?? null,
+      offReason: plan?.offReason ?? null,
+      grocery,
+      ratings,
+    };
+  }
+
+  private async openPlan(): Promise<{ plan: Plan; data: Loaded }> {
+    const { plan, data } = await this.ensureToday();
+    if (!plan) throw new HttpError(409, `Tonight's options arrive at ${this.h.settings.optionsTime}`);
+    if (plan.status === "off") throw new HttpError(409, "Tonight is marked as a night off");
+    if (plan.status !== "open") throw new HttpError(409, "Dinner is already decided for today");
+    return { plan, data };
+  }
+
+  private requireMember(data: Loaded, memberId: unknown): Member {
+    const m = data.members.find((x) => x.id === memberId);
+    if (!m) throw new HttpError(404, "Unknown family member");
+    return m;
+  }
+
+  async vote(memberId: unknown, recipeId: unknown): Promise<void> {
+    const { plan, data } = await this.openPlan();
+    const m = this.requireMember(data, memberId);
+    if (typeof recipeId !== "string" || !plan.optionIds.includes(recipeId)) {
+      throw new HttpError(400, "That dish isn't one of today's options");
+    }
+    await this.repo.setVote(this.h.id, plan.date, { memberId: m.id, recipeId });
+  }
+
+  /** "Show me others" (limited to 2 rounds) or a mood (any number of times). Adds up to 3 options. */
+  async moreOptions(memberId: unknown, mood: unknown): Promise<void> {
+    const { plan, data } = await this.openPlan();
+    this.requireMember(data, memberId);
+    if (mood !== undefined && mood !== null && !MOODS.includes(mood as Mood)) {
+      throw new HttpError(400, "Unknown mood");
+    }
+    const m = (mood ?? undefined) as Mood | undefined;
+    if (!m && plan.otherRounds >= 2) {
+      throw new HttpError(409, "Try a mood or pick a dish instead");
+    }
+    const current = plan.optionIds.map((id) => data.recipes.get(id)).filter((r): r is Recipe => !!r);
+    const picked = pickOptions(await this.ranked(data), {
+      count: 3,
+      excludeIds: new Set(plan.optionIds),
+      avoidMains: m ? undefined : new Set(current.map((r) => r.mainIngredient)),
+      mood: m,
+    });
+    if (picked.length === 0) throw new HttpError(409, m ? `No more ${m} dishes fit everyone` : "No more dishes fit everyone");
+    await this.repo.savePlan(this.h.id, {
+      ...plan,
+      optionIds: [...plan.optionIds, ...picked.map((r) => r.id)],
+      otherRounds: m ? plan.otherRounds : plan.otherRounds + 1,
+    });
+  }
+
+  /** Propose a specific dish: adds it to the options and votes for it. */
+  async propose(memberId: unknown, recipeId: unknown): Promise<void> {
+    const { plan, data } = await this.openPlan();
+    const member = this.requireMember(data, memberId);
+    const recipe = typeof recipeId === "string" ? data.recipes.get(recipeId) : undefined;
+    if (!recipe) throw new HttpError(404, "Unknown dish");
+    if (data.neverIds.has(recipe.id)) throw new HttpError(400, "That dish is marked never suggest");
+    if (!isAllowed(recipe, data.members)) throw new HttpError(400, "That dish doesn't fit someone's diet or allergies");
+    if (!plan.optionIds.includes(recipe.id)) {
+      await this.repo.savePlan(this.h.id, { ...plan, optionIds: [...plan.optionIds, recipe.id] });
+    }
+    await this.repo.setVote(this.h.id, plan.date, { memberId: member.id, recipeId: recipe.id });
+  }
+
+  async setNightOff(memberId: unknown, off: unknown, reason: unknown): Promise<void> {
+    const { plan, data } = await this.ensureToday();
+    this.requireMember(data, memberId);
+    if (typeof off !== "boolean") throw new HttpError(400, "Expected off: true or false");
+    const date = this.local.date;
+    if (off) {
+      const offReason = typeof reason === "string" && reason.trim() ? reason.trim().slice(0, 60) : "Night off";
+      const base: Plan = plan ?? {
+        date,
+        status: "off",
+        optionIds: [],
+        otherRounds: 0,
+        chosenId: null,
+        lockReason: null,
+        offReason,
+      };
+      const stored = plan ? base : await this.repo.createPlanIfMissing(this.h.id, base);
+      await this.repo.savePlan(this.h.id, { ...stored, status: "off", chosenId: null, lockReason: null, offReason });
+      await this.repo.replaceGrocery(this.h.id, date, []);
+      return;
+    }
+    if (!plan || plan.status !== "off") throw new HttpError(409, "Tonight isn't marked as a night off");
+    const reopened: Plan = {
+      ...plan,
+      status: "open",
+      offReason: null,
+      optionIds: plan.optionIds.length ? plan.optionIds : await this.newOptions(data),
+    };
+    await this.repo.savePlan(this.h.id, reopened);
+    if (this.minutes >= toMinutes(this.h.settings.lockTime)) await this.lockPlan(reopened, data);
+  }
+
+  async rate(memberId: unknown, score: unknown): Promise<void> {
+    const { plan, data } = await this.ensureToday();
+    const m = this.requireMember(data, memberId);
+    if (!plan || plan.status !== "locked" || !plan.chosenId) throw new HttpError(409, "There's no dinner to rate yet");
+    if (!RATING_SCORES.includes(score as RatingScore)) throw new HttpError(400, "Rating must be loved, fine or disliked");
+    await this.repo.setRating(this.h.id, plan.date, m.id, score as RatingScore);
+  }
+
+  async never(recipeId: unknown): Promise<void> {
+    if (typeof recipeId !== "string" || !(await this.repo.setNever(this.h.id, recipeId, true))) {
+      throw new HttpError(404, "Unknown dish");
+    }
+    const plan = await this.repo.plan(this.h.id, this.local.date);
+    if (plan?.status === "open" && plan.optionIds.includes(recipeId)) {
+      await this.repo.savePlan(this.h.id, { ...plan, optionIds: plan.optionIds.filter((id) => id !== recipeId) });
+      await this.repo.deleteVotesFor(this.h.id, plan.date, recipeId);
+    }
+  }
+
+  async checkGrocery(key: unknown, checked: unknown): Promise<void> {
+    if (typeof key !== "string" || typeof checked !== "boolean") throw new HttpError(400, "Expected key and checked");
+    if (!(await this.repo.setGroceryChecked(this.h.id, this.local.date, key, checked))) {
+      throw new HttpError(404, "That item isn't on today's list");
+    }
+  }
+
+  async setPantry(name: unknown, status: unknown): Promise<void> {
+    if (typeof name !== "string" || !name.trim()) throw new HttpError(400, "Expected an item name");
+    if (status !== null && !["staple", "have", "out"].includes(status as string)) {
+      throw new HttpError(400, "Status must be staple, have, out or null");
+    }
+    await this.repo.setPantry(this.h.id, normalizeName(name), status as PantryStatus | null);
+  }
+
+  async recipes(): Promise<{ recipe: RecipeSummary; allowed: boolean; never: boolean }[]> {
+    const data = await this.load();
+    return [...data.recipes.values()]
+      .map((r) => ({ recipe: summarize(r), allowed: isAllowed(r, data.members), never: data.neverIds.has(r.id) }))
+      .sort((a, b) => a.recipe.name.localeCompare(b.recipe.name));
+  }
+
+  async recipe(id: string): Promise<Recipe> {
+    const data = await this.load();
+    const r = data.recipes.get(id);
+    if (!r) throw new HttpError(404, "Unknown dish");
+    return r;
+  }
+
+  async members(): Promise<Member[]> {
+    return this.repo.members(this.h.id);
+  }
+
+  async updateMember(m: Member): Promise<void> {
+    if (!(await this.repo.updateMember(this.h.id, m))) throw new HttpError(404, "Unknown family member");
+  }
+
+  async widget(pageUrl: string): Promise<WidgetView> {
+    const t = await this.today();
+    const votesIn = new Set(t.options.flatMap((o) => o.votes)).size;
+    let title: string;
+    let lines: string[];
+    switch (t.phase) {
+      case "early":
+        title = "Dinner";
+        lines = [`Options arrive at ${t.times.optionsTime}`];
+        break;
+      case "off":
+        title = t.offReason ?? "Night off";
+        lines = ["No dinner planned tonight"];
+        break;
+      case "voting":
+        title = "Tonight's options";
+        lines = [
+          ...t.options.slice(0, 3).map((o) => `${o.recipe.name} · ${o.recipe.totalMin} min`),
+          `Votes: ${votesIn} of ${t.members.length} · decided at ${t.times.lockTime}`,
+        ];
+        break;
+      default: {
+        const missing = t.grocery.filter((g) => !g.checked).map((g) => g.label);
+        title = t.chosen ? `Tonight: ${t.chosen.name}` : "No dinner picked";
+        lines = [
+          t.chosen ? `${t.chosen.totalMin} min · ${t.chosen.difficulty}` : (t.lockReason ?? ""),
+          missing.length ? `Missing: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}` : "Nothing to buy",
+        ];
+        if (t.phase === "evening") lines.push("How was dinner? Tap to rate");
+      }
+    }
+    return { date: t.date, phase: t.phase, title, lines, url: pageUrl };
+  }
+}

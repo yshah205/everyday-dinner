@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars*
+test-results/
+playwright-report/
+# Real family details never go in git.
+family.local.*
