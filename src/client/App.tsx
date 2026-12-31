@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, debugNow, LOCKED_EVENT, type Api } from "./api";
 import { PinPad } from "./components/PinPad";
+import { Tour, useTour } from "./components/Tour";
 import { Diary } from "./pages/Diary";
 import { Family } from "./pages/Family";
 import { Groceries } from "./pages/Groceries";
@@ -19,6 +20,8 @@ interface Ctx {
   /** Runs an action and shows its error, if any, as a short message. */
   run: (action: () => Promise<unknown>, after?: () => void) => Promise<void>;
   base: string;
+  /** Shows the welcome tour again. */
+  showTour: () => void;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -51,6 +54,7 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
   const [toast, setToast] = useState<string | null>(null);
   const members = useLive(client.members, 60000);
   const [locked, setLocked] = useState(false);
+  const [tourSeen, tourDone, showTour] = useTour(token);
 
   useEffect(() => {
     const lock = () => setLocked(true);
@@ -102,7 +106,7 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
   if (!meValid) return <WhoAreYou members={members.data} onPick={setMe} />;
 
   const base = `/h/${encodeURIComponent(token)}`;
-  const ctx: Ctx = { token, api: client, me: meValid, setMe, run, base };
+  const ctx: Ctx = { token, api: client, me: meValid, setMe, run, base, showTour };
   let page: ReactNode;
   let tab = "tonight";
   if (sub === "/groceries") {
@@ -135,6 +139,15 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
         <div className="toast" role="alert">
           {toast}
         </div>
+      )}
+      {!tourSeen && (
+        <Tour
+          name={members.data.find((m) => m.id === meValid)?.name ?? ""}
+          onDone={() => {
+            tourDone();
+            navigate(base);
+          }}
+        />
       )}
       <nav className="tabs" aria-label="Sections">
         <Tab id="tonight" label="Home" to={base} current={tab} icon="🏠" />

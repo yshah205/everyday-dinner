@@ -1635,3 +1635,121 @@ ol.plain {
 .pin-change {
   text-align: center;
 }
+
+/* ---- Welcome tour ---- */
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  background: var(--bg);
+  text-align: center;
+  touch-action: pan-y;
+}
+
+.tour-skip {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: 20px;
+}
+
+.tour-body {
+  max-width: 340px;
+  animation: tour-in 0.3s ease;
+}
+
+.tour-body h2 {
+  font-family: var(--round);
+  font-size: 28px;
+  margin: 18px 0 8px;
+}
+
+.tour-body p {
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 500;
+  margin: 0;
+}
+
+.tour-body p strong {
+  color: var(--ink);
+}
+
+.tour-art {
+  height: 150px;
+  display: grid;
+  place-items: center;
+}
+
+.tour-emoji {
+  font-size: 84px;
+}
+
+.tour-swipe {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 34px;
+}
+
+.tour-card {
+  width: 112px;
+  height: 140px;
+  border-radius: 18px;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 14px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent 60%), url("/dishes/pav-bhaji.jpg") center / cover;
+  box-shadow: var(--shadow);
+  animation: tour-sway 2.4s ease-in-out infinite;
+}
+
+@keyframes tour-sway {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  25% { transform: translateX(22px) rotate(8deg); }
+  75% { transform: translateX(-22px) rotate(-8deg); }
+}
+
+@keyframes tour-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.tour-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.tour-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+  transition: width 0.2s;
+}
+
+.tour-dots span.on {
+  width: 22px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.tour-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  max-width: 340px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-card, .tour-body { animation: none; }
+}

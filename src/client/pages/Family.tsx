@@ -14,7 +14,7 @@ const DIET_LABELS: Record<Member["diet"], string> = {
 };
 
 export function Family({ onSaved }: { onSaved: () => void }) {
-  const { api, me, setMe, base } = useApp();
+  const { api, me, setMe, base, showTour } = useApp();
   const { data, error, refresh } = useLive(api.members, 60000);
   const [editing, setEditing] = useState<string | null>(null);
   if (!data) return <p className="muted">{error ?? "Loading…"}</p>;
@@ -66,6 +66,12 @@ export function Family({ onSaved }: { onSaved: () => void }) {
         <span aria-hidden="true">›</span>
       </button>
       <ChangePin />
+      <button className="card row-link text-left" onClick={showTour}>
+        <span>
+          💡 <strong>How to use the app</strong> <span className="muted">· show the quick tour again</span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
     </>
   );
 }
