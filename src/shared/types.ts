@@ -72,10 +72,6 @@ export interface Member {
 
 export interface Settings {
   timezone: string;
-  /** "HH:MM", local time. */
-  optionsTime: string;
-  lockTime: string;
-  dinnerTime: string;
   /** A dish cooked within this many days is not suggested again. */
   noRepeatDays: number;
   /** On weeknights (Mon–Thu), dishes longer than this rank lower. */
@@ -87,7 +83,7 @@ export type RatingScore = "loved" | "fine" | "disliked";
 export const RATING_SCORES: RatingScore[] = ["loved", "fine", "disliked"];
 
 /** What the page shows, derived from the plan and the clock. */
-export type Phase = "early" | "voting" | "locked" | "evening" | "off";
+export type Phase = "voting" | "locked" | "off";
 
 export interface RecipeSummary {
   id: string;
@@ -116,7 +112,6 @@ export interface GroceryItemView {
 export interface TodayView {
   date: string;
   phase: Phase;
-  times: { optionsTime: string; lockTime: string; dinnerTime: string };
   members: Pick<Member, "id" | "name" | "isCook">[];
   options: OptionView[];
   canAskOthers: boolean;

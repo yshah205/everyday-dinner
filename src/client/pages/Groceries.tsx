@@ -6,12 +6,12 @@ export function Groceries() {
   const { data, error, refresh } = useLive(api.today, 5000);
   if (!data) return <p className="muted">{error ?? "Loading…"}</p>;
 
-  if (data.phase === "early" || data.phase === "voting") {
+  if (data.phase === "voting") {
     return (
       <>
         <h1>Groceries</h1>
         <div className="card center">
-          <p className="big-text">List comes at {data.times.lockTime}</p>
+          <p className="big-text">List comes once dinner is decided</p>
           <p className="muted">Once dinner is decided, only what's missing shows here.</p>
         </div>
       </>

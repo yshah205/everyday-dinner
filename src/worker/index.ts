@@ -97,6 +97,16 @@ family.post("/night-off", async (c) => {
   await c.var.service.setNightOff(b.memberId, b.off, b.reason);
   return ok(c);
 });
+family.post("/decide", async (c) => {
+  const b = await body(c);
+  await c.var.service.decide(b.memberId);
+  return ok(c);
+});
+family.post("/undecide", async (c) => {
+  const b = await body(c);
+  await c.var.service.undecide(b.memberId);
+  return ok(c);
+});
 family.post("/rate", async (c) => {
   const b = await body(c);
   await c.var.service.rate(b.memberId, b.score);
@@ -149,12 +159,4 @@ function parseMember(id: string, b: Record<string, unknown>): Member {
 
 export default {
   fetch: app.fetch,
-  /** Runs every 15 minutes: creates the day's options and locks dinner on time for every family. */
-  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await ensureSchema(env.DB);
-    const repo = new Repo(env.DB);
-    for (const h of await repo.allHouseholds()) {
-      await new DinnerService(repo, h, new Date()).ensureToday();
-    }
-  },
 } satisfies ExportedHandler<Env>;

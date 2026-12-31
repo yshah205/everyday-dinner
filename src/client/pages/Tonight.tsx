@@ -28,7 +28,6 @@ function Home({ t, refresh }: Props) {
     <>
       <header className="home-head">
         <h1>{weekday(t.date)}</h1>
-        <span className="muted">Dinner {clock(t.times.dinnerTime)}</span>
       </header>
       <WeekStrip t={t} picked={picked} onPick={(d) => setPicked(d === picked ? null : d)} />
       {picked && <DayDetail date={picked} day={day} />}
@@ -93,17 +92,6 @@ function DayDetail({ date, day }: { date: string; day?: HistoryDay }) {
 // ---- Tonight's card ----
 
 function TonightCard({ t, refresh }: Props) {
-  if (t.phase === "early") {
-    return (
-      <div className="card tonight">
-        <div className="tonight-head">
-          <strong>Tonight</strong>
-        </div>
-        <p className="big-text m0">Options arrive at {clock(t.times.optionsTime)}</p>
-        <p className="muted small m0">Dinner is decided at {clock(t.times.lockTime)}.</p>
-      </div>
-    );
-  }
   if (t.phase === "voting") return <Voting t={t} refresh={refresh} />;
   if (t.phase === "off") return <Off t={t} refresh={refresh} />;
   return <Decided t={t} refresh={refresh} />;
@@ -119,7 +107,6 @@ function Voting({ t, refresh }: Props) {
     <div className="card tonight">
       <div className="tonight-head">
         <strong>Tonight</strong>
-        <span className="muted small">decided at {clock(t.times.lockTime)}</span>
       </div>
       {t.options.map((o) => {
         const mine = myVote === o.recipe.id;
@@ -154,12 +141,20 @@ function Voting({ t, refresh }: Props) {
           </span>
         )}
       </div>
+      <button className="btn primary wide" onClick={() => run(() => api.decide(me), refresh)}>
+        Decide dinner now
+      </button>
     </div>
   );
 }
 
 function Decided({ t, refresh }: Props) {
-  const { base } = useApp();
+  const { api, me, run, base } = useApp();
+  const change = (
+    <button className="btn wide" onClick={() => run(() => api.undecide(me), refresh)}>
+      Change dinner
+    </button>
+  );
   if (!t.chosen) {
     return (
       <div className="card tonight">
@@ -168,6 +163,7 @@ function Decided({ t, refresh }: Props) {
         </div>
         <p className="big-text m0">No dinner picked</p>
         <p className="muted small m0">{t.lockReason}</p>
+        {change}
       </div>
     );
   }
@@ -190,7 +186,8 @@ function Decided({ t, refresh }: Props) {
       <button className="btn primary wide" onClick={() => navigate(`${base}/recipe/${t.chosen!.id}`)}>
         View recipe
       </button>
-      {t.phase === "evening" && <Rating t={t} refresh={refresh} />}
+      <Rating t={t} refresh={refresh} />
+      {change}
     </div>
   );
 }
@@ -243,8 +240,7 @@ function Off({ t, refresh }: Props) {
 function MoreChoices({ t, refresh }: Props) {
   const { api, me, run, base } = useApp();
   const [open, setOpen] = useState(false);
-  if (t.phase !== "voting" && t.phase !== "early") return null;
-  const voting = t.phase === "voting";
+  if (t.phase !== "voting") return null;
   const done = () => {
     setOpen(false);
     refresh();
@@ -252,31 +248,27 @@ function MoreChoices({ t, refresh }: Props) {
   return (
     <div className="more">
       <button className="btn wide" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {voting ? "None of these / not cooking" : "Not cooking tonight?"}
+        None of these / not cooking
       </button>
       {open && (
         <div className="card more-panel">
-          {voting && (
-            <>
-              {t.canAskOthers && (
-                <button className="btn wide" onClick={() => run(() => api.more(me), done)}>
-                  Show me 3 others
-                </button>
-              )}
-              <p className="muted small m0">Or in the mood for something…</p>
-              <div className="row wrap">
-                {MOODS.map((m) => (
-                  <button key={m} className="chip" onClick={() => run(() => api.more(me, m), done)}>
-                    {MOOD_LABELS[m]}
-                  </button>
-                ))}
-              </div>
-              <button className="btn wide ghost" onClick={() => navigate(`${base}/recipes`)}>
-                Pick any dish
-              </button>
-              <hr />
-            </>
+          {t.canAskOthers && (
+            <button className="btn wide" onClick={() => run(() => api.more(me), done)}>
+              Show me 3 others
+            </button>
           )}
+          <p className="muted small m0">Or in the mood for something…</p>
+          <div className="row wrap">
+            {MOODS.map((m) => (
+              <button key={m} className="chip" onClick={() => run(() => api.more(me, m), done)}>
+                {MOOD_LABELS[m]}
+              </button>
+            ))}
+          </div>
+          <button className="btn wide ghost" onClick={() => navigate(`${base}/recipes`)}>
+            Pick any dish
+          </button>
+          <hr />
           <div className="row">
             <button className="btn grow ghost" onClick={() => run(() => api.nightOff(me, true, "Eating out"), done)}>
               🍴 Eating out
@@ -294,9 +286,9 @@ function MoreChoices({ t, refresh }: Props) {
 function GroceryCard({ t }: { t: TodayView }) {
   const { base } = useApp();
   if (t.phase === "off") return null;
-  const decided = t.phase === "locked" || t.phase === "evening";
+  const decided = t.phase === "locked";
   const missing = t.grocery.filter((g) => !g.checked);
-  const status = !decided ? `after ${clock(t.times.lockTime)}` : missing.length === 0 ? "nothing to buy" : `${missing.length} to buy`;
+  const status = !decided ? "once dinner is decided" : missing.length === 0 ? "nothing to buy" : `${missing.length} to buy`;
   return (
     <button className="card row-link grocery-card" onClick={() => navigate(`${base}/groceries`)}>
       <span>
@@ -364,11 +356,4 @@ function weekDates(date: string): string[] {
 
 function weekday(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
-}
-
-/** "19:30" → "7:30 pm". */
-function clock(hhmm: string): string {
-  const [h, m] = hhmm.split(":").map(Number);
-  const suffix = h < 12 ? "am" : "pm";
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${suffix}`;
 }

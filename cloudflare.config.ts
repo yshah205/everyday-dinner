@@ -1,5 +1,5 @@
 import process from "node:process";
-import { bindings, defineConfig, triggers } from "cf/config";
+import { bindings, defineConfig } from "cf/config";
 
 export default defineConfig({
 	worker: {
@@ -12,11 +12,6 @@ export default defineConfig({
 				"/api/*",
 			],
 		},
-		triggers: [
-			triggers.scheduled({
-				schedule: "*/15 * * * *",
-			}),
-		],
 		env: {
 			// The test clock and the reset button. Off in the copy shared with the family (ED_SHARE=1).
 			DEV_MODE: bindings.text(process.env.ED_SHARE ? "0" : "1"),

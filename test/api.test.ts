@@ -9,7 +9,7 @@ import { SEED_RECIPES } from "../src/worker/seed-data";
 const BASE = "http://local/api/h/dev-family";
 const MON_EARLY = "2027-01-11T11:00:00Z"; // 06:00 local
 const MON_MORNING = "2027-01-11T12:30:00Z"; // 07:30
-const MON_AFTER_LOCK = "2027-01-11T16:05:00Z"; // 11:05
+const MON_NOON = "2027-01-11T17:00:00Z"; // 12:00
 const MON_EVENING = "2027-01-12T00:45:00Z"; // 19:45
 const TUE_MORNING = "2027-01-12T12:30:00Z"; // Tue 07:30
 
@@ -31,6 +31,11 @@ beforeEach(async () => {
 });
 
 const today = async (now: string) => (await call("/today", now)).json as TodayView;
+/** Someone taps "Decide dinner now", then the day as everyone sees it. */
+async function decide(now = MON_MORNING) {
+  expect((await call("/decide", now, { body: { memberId: "m1" } })).status).toBe(200);
+  return today(now);
+}
 const recipe = (id: string) => SEED_RECIPES.find((r) => r.id === id)!;
 
 async function updateMember(id: string, change: Record<string, unknown>) {
@@ -40,12 +45,19 @@ async function updateMember(id: string, change: Record<string, unknown>) {
 }
 
 describe("the daily flow", () => {
-  it("shows nothing before options time and refuses votes", async () => {
+  it("has options at any hour, even very early, and takes votes", async () => {
     const t = await today(MON_EARLY);
-    expect(t.phase).toBe("early");
-    expect(t.options).toEqual([]);
-    const v = await call("/vote", MON_EARLY, { body: { memberId: "m1", recipeId: "chana-masala" } });
-    expect(v.status).toBe(409);
+    expect(t.phase).toBe("voting");
+    expect(t.options).toHaveLength(3);
+    const v = await call("/vote", MON_EARLY, { body: { memberId: "m1", recipeId: t.options[0].recipe.id } });
+    expect(v.status).toBe(200);
+  });
+
+  it("never decides on its own, however late it gets", async () => {
+    await today(MON_MORNING);
+    const t = await today(MON_EVENING);
+    expect(t.phase).toBe("voting");
+    expect(t.chosen).toBeNull();
   });
 
   it("offers 3 varied options that respect everyone's allergies and avoid lists", async () => {
@@ -63,11 +75,11 @@ describe("the daily flow", () => {
     expect((await today(MON_MORNING)).options.map((o) => o.recipe.id)).toEqual(t.options.map((o) => o.recipe.id));
   });
 
-  it("locks to the most-voted dish at lock time and builds a grocery list without staples", async () => {
+  it("decides the most-voted dish when asked and builds a grocery list without staples", async () => {
     const [a, b] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
     for (const m of ["m2", "m3", "m4"]) expect((await call("/vote", MON_MORNING, { body: { memberId: m, recipeId: a } })).status).toBe(200);
     await call("/vote", MON_MORNING, { body: { memberId: "m1", recipeId: b } });
-    const t = await today(MON_AFTER_LOCK);
+    const t = await decide();
     expect(t.phase).toBe("locked");
     expect(t.chosen?.id).toBe(a);
     expect(t.lockReason).toBe("Most votes (3)");
@@ -80,7 +92,7 @@ describe("the daily flow", () => {
     const [a, b] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
     await call("/vote", MON_MORNING, { body: { memberId: "m1", recipeId: b } });
     await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: a } });
-    const t = await today(MON_AFTER_LOCK);
+    const t = await decide();
     expect(t.chosen?.id).toBe(a);
     expect(t.lockReason).toBe("Tie broken by the higher-ranked suggestion");
   });
@@ -92,44 +104,58 @@ describe("the daily flow", () => {
     await call("/vote", MON_MORNING, { body: { memberId: "m3", recipeId: a } });
     await call("/vote", MON_MORNING, { body: { memberId: "m4", recipeId: b } });
     await call("/vote", MON_MORNING, { body: { memberId: "m1", recipeId: b } }); // m1 is the cook
-    const t = await today(MON_AFTER_LOCK);
+    const t = await decide();
     expect(t.chosen?.id).toBe(b);
     expect(t.lockReason).toBe("Tie broken by the cook's vote");
   });
 
   it("still picks dinner when nobody votes", async () => {
     const first = (await today(MON_MORNING)).options[0].recipe.id;
-    const t = await today(MON_AFTER_LOCK);
+    const t = await decide();
     expect(t.chosen?.id).toBe(first);
     expect(t.lockReason).toMatch(/No votes/);
   });
 
-  it("picks dinner even if nobody opens the app until after lock time", async () => {
-    const t = await today(MON_AFTER_LOCK);
-    expect(t.phase).toBe("locked");
-    expect(t.chosen).not.toBeNull();
+  it("finishes a day nobody decided once the next day starts", async () => {
+    await today(MON_MORNING);
+    expect((await today(TUE_MORNING)).history[0]).toMatchObject({ date: "2027-01-11", dish: expect.any(Object) });
   });
 
-  it("lets a member change their vote, then refuses votes after the lock", async () => {
+  it("lets a member change their vote, then refuses votes once dinner is decided", async () => {
     const [a, b] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
     await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: a } });
     await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: b } });
     const t = await today(MON_MORNING);
     expect(t.options.find((o) => o.recipe.id === a)?.votes).toEqual([]);
     expect(t.options.find((o) => o.recipe.id === b)?.votes).toEqual(["m2"]);
-    await today(MON_AFTER_LOCK);
-    expect((await call("/vote", MON_AFTER_LOCK, { body: { memberId: "m2", recipeId: a } })).status).toBe(409);
+    await decide();
+    expect((await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: a } })).status).toBe(409);
+    expect((await call("/decide", MON_MORNING, { body: { memberId: "m1" } })).status).toBe(409);
+  });
+
+  it("can change dinner after deciding: back to voting, votes kept, list cleared", async () => {
+    const [a] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: a } });
+    expect((await decide()).grocery.length).toBeGreaterThan(0);
+    expect((await call("/undecide", MON_MORNING, { body: { memberId: "m1" } })).status).toBe(200);
+    const t = await today(MON_MORNING);
+    expect(t.phase).toBe("voting");
+    expect(t.chosen).toBeNull();
+    expect(t.grocery).toEqual([]);
+    expect(t.options.find((o) => o.recipe.id === a)?.votes).toEqual(["m2"]);
+    expect((await call("/undecide", MON_MORNING, { body: { memberId: "m1" } })).status).toBe(409);
   });
 
   it("does not repeat yesterday's dinner", async () => {
-    const monday = (await today(MON_AFTER_LOCK)).chosen!.id;
+    await today(MON_MORNING);
+    const monday = (await decide()).chosen!.id;
     const tuesday = await today(TUE_MORNING);
     expect(tuesday.options.map((o) => o.recipe.id)).not.toContain(monday);
   });
 
-  it("moves to the rating phase in the evening and records ratings", async () => {
-    await today(MON_AFTER_LOCK);
-    expect((await today(MON_EVENING)).phase).toBe("evening");
+  it("takes ratings as soon as dinner is decided", async () => {
+    await today(MON_MORNING);
+    await decide();
     expect((await call("/rate", MON_EVENING, { body: { memberId: "m1", score: "loved" } })).status).toBe(200);
     expect((await today(MON_EVENING)).ratings).toEqual([{ memberId: "m1", score: "loved" }]);
   });
@@ -179,33 +205,35 @@ describe("nights off and groceries", () => {
   it("a night off clears the plan and the list; undoing it brings options back", async () => {
     await today(MON_MORNING);
     expect((await call("/night-off", MON_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } })).status).toBe(200);
-    let t = await today(MON_AFTER_LOCK);
+    let t = await today(MON_NOON);
     expect(t.phase).toBe("off");
     expect(t.offReason).toBe("Eating out");
     expect(t.grocery).toEqual([]);
-    await call("/night-off", MON_AFTER_LOCK, { body: { memberId: "m1", off: false } });
-    t = await today(MON_AFTER_LOCK);
-    expect(t.phase).toBe("locked"); // undone after lock time: locks right away
-    expect(t.chosen).not.toBeNull();
+    await call("/night-off", MON_NOON, { body: { memberId: "m1", off: false } });
+    t = await today(MON_NOON);
+    expect(t.phase).toBe("voting");
+    expect(t.options).toHaveLength(3);
   });
 
-  it("can mark a night off before options arrive", async () => {
+  it("can mark a night off first thing in the morning", async () => {
     expect((await call("/night-off", MON_EARLY, { body: { memberId: "m1", off: true } })).status).toBe(200);
     expect((await today(MON_MORNING)).phase).toBe("off");
   });
 
   it("checks items off for everyone and rejects unknown items", async () => {
-    const t = await today(MON_AFTER_LOCK);
+    await today(MON_MORNING);
+    const t = await decide();
     const item = t.grocery[0];
-    expect((await call("/grocery", MON_AFTER_LOCK, { body: { key: item.key, checked: true } })).status).toBe(200);
-    expect((await today(MON_AFTER_LOCK)).grocery.find((g) => g.key === item.key)?.checked).toBe(true);
-    expect((await call("/grocery", MON_AFTER_LOCK, { body: { key: "unicorn", checked: true } })).status).toBe(404);
+    expect((await call("/grocery", MON_NOON, { body: { key: item.key, checked: true } })).status).toBe(200);
+    expect((await today(MON_NOON)).grocery.find((g) => g.key === item.key)?.checked).toBe(true);
+    expect((await call("/grocery", MON_NOON, { body: { key: "unicorn", checked: true } })).status).toBe(404);
   });
 });
 
 describe("recent dinners", () => {
   it("lists finished days newest first, with ratings and nights off", async () => {
-    const monDish = (await today(MON_AFTER_LOCK)).chosen!.id;
+    await today(MON_MORNING);
+    const monDish = (await decide()).chosen!.id;
     await call("/rate", MON_EVENING, { body: { memberId: "m1", score: "loved" } });
     await call("/rate", MON_EVENING, { body: { memberId: "m2", score: "fine" } });
     await call("/night-off", TUE_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } });
@@ -219,7 +247,7 @@ describe("recent dinners", () => {
   });
 
   it("is empty on the first day and never includes today", async () => {
-    expect((await today(MON_AFTER_LOCK)).history).toEqual([]);
+    expect((await today(MON_NOON)).history).toEqual([]);
   });
 });
 
@@ -254,7 +282,8 @@ describe("bad requests", () => {
     const voting = (await call("/widget", MON_MORNING)).json;
     expect(voting.title).toBe("Tonight's options");
     expect(voting.lines).toHaveLength(4);
-    const locked = (await call("/widget", MON_AFTER_LOCK)).json;
+    await decide();
+    const locked = (await call("/widget", MON_MORNING)).json;
     expect(locked.title).toMatch(/^Tonight: /);
     expect(locked.url).toBe("http://local/h/dev-family");
   });

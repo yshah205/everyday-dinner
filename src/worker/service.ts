@@ -16,7 +16,7 @@ import type { Household, Plan, Repo } from "./db/repo";
 import { DISH_EMOJI } from "./seed-data";
 import { buildGroceryList, type PantryStatus } from "./engine/grocery";
 import { isAllowed, normalizeName, pickOptions, rankRecipes, resolveDinner, type RankContext } from "./engine/rules";
-import { addDays, isWeeknight, localNow, toMinutes, type LocalNow } from "./engine/time";
+import { addDays, isWeeknight, localNow, type LocalNow } from "./engine/time";
 
 export class HttpError extends Error {
   constructor(
@@ -91,10 +91,6 @@ export class DinnerService {
     return rankRecipes([...data.recipes.values()], await this.rankContext(data));
   }
 
-  private get minutes() {
-    return this.local.minutes;
-  }
-
   private async lockPlan(plan: Plan, data: Loaded): Promise<Plan> {
     const votes = await this.repo.votes(this.h.id, plan.date);
     const cookIds = new Set(data.members.filter((m) => m.isCook).map((m) => m.id));
@@ -117,14 +113,14 @@ export class DinnerService {
   }
 
   /**
-   * Brings today up to date with the clock: locks any forgotten earlier days,
-   * creates today's options once it's options time, and locks at lock time.
+   * Brings today up to date: finishes any earlier day left open, and makes sure
+   * today has options. No clock rules: dinner is decided when someone taps "Decide".
    */
   async ensureToday(data?: Loaded): Promise<{ plan: Plan | null; data: Loaded }> {
     data ??= await this.load();
     for (const old of await this.repo.openPlansBefore(this.h.id, this.local.date)) await this.lockPlan(old, data);
     let plan = await this.repo.plan(this.h.id, this.local.date);
-    if (!plan && this.minutes >= toMinutes(this.h.settings.optionsTime)) {
+    if (!plan) {
       plan = await this.repo.createPlanIfMissing(this.h.id, {
         date: this.local.date,
         status: "open",
@@ -134,9 +130,6 @@ export class DinnerService {
         lockReason: null,
         offReason: null,
       });
-    }
-    if (plan?.status === "open" && this.minutes >= toMinutes(this.h.settings.lockTime)) {
-      plan = await this.lockPlan(plan, data);
     }
     return { plan, data };
   }
@@ -150,24 +143,11 @@ export class DinnerService {
       this.repo.ratings(this.h.id, date),
       this.history(data, date),
     ]);
-    const phase = !plan
-      ? "early"
-      : plan.status === "off"
-        ? "off"
-        : plan.status === "open"
-          ? "voting"
-          : this.minutes >= toMinutes(this.h.settings.dinnerTime)
-            ? "evening"
-            : "locked";
+    const phase = plan?.status === "off" ? "off" : plan?.status === "locked" ? "locked" : "voting";
     const chosen = plan?.chosenId ? data.recipes.get(plan.chosenId) : undefined;
     return {
       date,
       phase,
-      times: {
-        optionsTime: this.h.settings.optionsTime,
-        lockTime: this.h.settings.lockTime,
-        dinnerTime: this.h.settings.dinnerTime,
-      },
       members: data.members.map((m) => ({ id: m.id, name: m.name, isCook: m.isCook })),
       options: (plan?.optionIds ?? [])
         .map((id) => data.recipes.get(id))
@@ -201,7 +181,7 @@ export class DinnerService {
 
   private async openPlan(): Promise<{ plan: Plan; data: Loaded }> {
     const { plan, data } = await this.ensureToday();
-    if (!plan) throw new HttpError(409, `Tonight's options arrive at ${this.h.settings.optionsTime}`);
+    if (!plan) throw new HttpError(409, "Tonight has no options yet");
     if (plan.status === "off") throw new HttpError(409, "Tonight is marked as a night off");
     if (plan.status !== "open") throw new HttpError(409, "Dinner is already decided for today");
     return { plan, data };
@@ -291,7 +271,22 @@ export class DinnerService {
       optionIds: plan.optionIds.length ? plan.optionIds : await this.newOptions(data),
     };
     await this.repo.savePlan(this.h.id, reopened);
-    if (this.minutes >= toMinutes(this.h.settings.lockTime)) await this.lockPlan(reopened, data);
+  }
+
+  /** "Decide now": picks dinner from the votes so far. */
+  async decide(memberId: unknown): Promise<void> {
+    const { plan, data } = await this.openPlan();
+    this.requireMember(data, memberId);
+    await this.lockPlan(plan, data);
+  }
+
+  /** "Change dinner": undoes the decision so the family can vote again. Votes are kept. */
+  async undecide(memberId: unknown): Promise<void> {
+    const { plan, data } = await this.ensureToday();
+    this.requireMember(data, memberId);
+    if (!plan || plan.status !== "locked") throw new HttpError(409, "Dinner isn't decided yet");
+    await this.repo.savePlan(this.h.id, { ...plan, status: "open", chosenId: null, lockReason: null });
+    await this.repo.replaceGrocery(this.h.id, plan.date, []);
   }
 
   async rate(memberId: unknown, score: unknown): Promise<void> {
@@ -356,10 +351,6 @@ export class DinnerService {
     let title: string;
     let lines: string[];
     switch (t.phase) {
-      case "early":
-        title = "Dinner";
-        lines = [`Options arrive at ${t.times.optionsTime}`];
-        break;
       case "off":
         title = t.offReason ?? "Night off";
         lines = ["No dinner planned tonight"];
@@ -368,7 +359,7 @@ export class DinnerService {
         title = "Tonight's options";
         lines = [
           ...t.options.slice(0, 3).map((o) => `${o.recipe.name} · ${o.recipe.totalMin} min`),
-          `Votes: ${votesIn} of ${t.members.length} · decided at ${t.times.lockTime}`,
+          `Votes: ${votesIn} of ${t.members.length}`,
         ];
         break;
       default: {
@@ -378,7 +369,6 @@ export class DinnerService {
           t.chosen ? `${t.chosen.totalMin} min · ${t.chosen.difficulty}` : (t.lockReason ?? ""),
           missing.length ? `Missing: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}` : "Nothing to buy",
         ];
-        if (t.phase === "evening") lines.push("How was dinner? Tap to rate");
       }
     }
     return { date: t.date, phase: t.phase, title, lines, url: pageUrl };

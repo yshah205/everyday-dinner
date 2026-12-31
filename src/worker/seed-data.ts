@@ -8,9 +8,6 @@ export const DEV_TOKEN = "dev-family";
 
 export const DEFAULT_SETTINGS: Settings = {
   timezone: "America/New_York",
-  optionsTime: "07:00",
-  lockTime: "11:00",
-  dinnerTime: "19:30",
   noRepeatDays: 7,
   weeknightMaxMin: 45,
 };
