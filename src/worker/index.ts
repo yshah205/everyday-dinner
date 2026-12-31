@@ -10,6 +10,7 @@ import { DinnerService, HttpError } from "./service";
 export interface Env {
   DB: D1Database;
   DEV_MODE?: string;
+  SEED_FAMILY?: string;
 }
 
 type AppEnv = { Bindings: Env; Variables: { service: DinnerService } };
@@ -46,7 +47,7 @@ app.onError((err, c) => {
 
 app.use("/api/*", async (c, next) => {
   await ensureSchema(c.env.DB);
-  if (isDev(c.env)) await seedDevHousehold(c.env.DB);
+  if (isDev(c.env) || c.env.SEED_FAMILY === "1") await seedDevHousehold(c.env.DB);
   await next();
 });
 
