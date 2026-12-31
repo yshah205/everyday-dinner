@@ -24,7 +24,7 @@ import { addDays, isWeeknight, localNow, toMinutes, type LocalNow } from "./engi
 
 export class HttpError extends Error {
   constructor(
-    public status: 400 | 404 | 409,
+    public status: 400 | 401 | 404 | 409,
     message: string,
   ) {
     super(message);

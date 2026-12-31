@@ -1,11 +1,14 @@
 // The Worker: API routes under /api, the web page for everything else, and the schedule.
 
 import { Hono, type Context } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
 import type { Member } from "../shared/types";
 import { Repo } from "./db/repo";
 import { ensureSchema, TABLES } from "./db/schema";
 import { seedDevHousehold } from "./seed";
+import { cookieName, keyFor, keyMatches, makePin, pinMatches, validPin, type PinRecord } from "./pin";
 import { DinnerService, HttpError } from "./service";
+import type { Household } from "./db/repo";
 
 export interface Env {
   DB: D1Database;
@@ -15,7 +18,7 @@ export interface Env {
   SCHEDULE?: string;
 }
 
-type AppEnv = { Bindings: Env; Variables: { service: DinnerService } };
+type AppEnv = { Bindings: Env; Variables: { service: DinnerService; household: Household; repo: Repo } };
 
 const isDev = (env: Env) => env.DEV_MODE === "1";
 
@@ -74,8 +77,69 @@ family.use("*", async (c, next) => {
   const repo = new Repo(c.env.DB);
   const household = await repo.householdByToken(token);
   if (!household) throw new HttpError(404, "Family not found");
+  c.set("household", household);
+  c.set("repo", repo);
   c.set("service", new DinnerService(repo, household, clock(c), schedule(c)));
+  // With a family PIN set, every request needs this phone's key, except checking and unlocking.
+  const open = c.req.path.endsWith("/access") || c.req.path.endsWith("/unlock");
+  if (household.settings.pin && !open && !(await keyMatches(household.settings.pin, phoneKey(c)))) {
+    throw new HttpError(401, "Enter the family PIN");
+  }
   await next();
+});
+
+/** This phone's key: a cookie in the browser, or a header from the widget. */
+function phoneKey(c: Context<AppEnv>): string | undefined {
+  return getCookie(c, cookieName(c.var.household.token)) ?? c.req.header("x-family-key");
+}
+
+async function rememberPhone(c: Context<AppEnv>, key: string) {
+  const token = c.var.household.token;
+  setCookie(c, cookieName(token), key, {
+    path: `/api/h/${encodeURIComponent(token)}`,
+    maxAge: 365 * 24 * 60 * 60,
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: true,
+  });
+}
+
+/** Wrong tries are fine: the family asked for no lockout, so it just says so. */
+async function requirePin(pin: PinRecord, tried: unknown): Promise<void> {
+  if (!(validPin(tried) && (await pinMatches(pin, tried)))) throw new HttpError(401, "Wrong PIN");
+}
+
+family.get("/access", async (c) => {
+  const pin = c.var.household.settings.pin;
+  return c.json({ pinSet: !!pin, unlocked: !pin || (await keyMatches(pin, phoneKey(c))) });
+});
+
+family.post("/unlock", async (c) => {
+  const pin = c.var.household.settings.pin;
+  if (!pin) return ok(c);
+  const b = await body(c);
+  await requirePin(pin, b.pin);
+  await rememberPhone(c, await keyFor(pin));
+  return ok(c);
+});
+
+/** Sets the PIN (first time) or changes it (needs the current one). Every other phone must re-enter it. */
+family.put("/pin", async (c) => {
+  const { repo, household } = c.var;
+  const b = await body(c);
+  if (!validPin(b.next)) throw new HttpError(400, "The PIN must be 4 digits");
+  const current = household.settings.pin;
+  if (current) await requirePin(current, b.current);
+  const pin = await makePin(b.next);
+  await repo.saveSettings(household.id, { ...household.settings, pin });
+  await rememberPhone(c, await keyFor(pin));
+  return ok(c);
+});
+
+/** The key the widget sends with each request (only for a phone that's already unlocked). */
+family.get("/widget-key", async (c) => {
+  const pin = c.var.household.settings.pin;
+  return c.json({ key: pin ? await keyFor(pin) : null });
 });
 
 const ok = (c: Context<AppEnv>) => c.json({ ok: true });

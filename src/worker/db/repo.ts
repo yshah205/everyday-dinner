@@ -41,6 +41,10 @@ export class Repo {
     return row ? { id: row.id, token: row.token, name: row.name, settings: JSON.parse(row.settings_json) } : null;
   }
 
+  async saveSettings(householdId: string, settings: Settings): Promise<void> {
+    await this.db.prepare("UPDATE households SET settings_json = ? WHERE id = ?").bind(JSON.stringify(settings), householdId).run();
+  }
+
   async allHouseholds(): Promise<Household[]> {
     const { results } = await this.db
       .prepare("SELECT id, token, name, settings_json FROM households")

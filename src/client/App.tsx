@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { api, debugNow, type Api } from "./api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, debugNow, LOCKED_EVENT, type Api } from "./api";
+import { PinPad } from "./components/PinPad";
 import { Diary } from "./pages/Diary";
 import { Family } from "./pages/Family";
 import { Groceries } from "./pages/Groceries";
@@ -49,6 +50,14 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
   const [me, setMe] = useMe(token);
   const [toast, setToast] = useState<string | null>(null);
   const members = useLive(client.members, 60000);
+  const [locked, setLocked] = useState(false);
+
+  useEffect(() => {
+    const lock = () => setLocked(true);
+    window.addEventListener(LOCKED_EVENT, lock);
+    client.access().then((a) => a.pinSet && !a.unlocked && lock(), () => {});
+    return () => window.removeEventListener(LOCKED_EVENT, lock);
+  }, [client]);
 
   const run = useCallback(async (action: () => Promise<unknown>, after?: () => void) => {
     try {
@@ -60,6 +69,26 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
     }
   }, []);
 
+  if (locked) {
+    return (
+      <main className="page pin-page">
+        <h1>Everyday Dinner</h1>
+        <p className="muted">Enter the family PIN. You only need to do this once on this phone.</p>
+        <PinPad
+          onSubmit={async (pin) => {
+            try {
+              await client.unlock(pin);
+            } catch (e) {
+              return e instanceof Error ? e.message : "Something went wrong";
+            }
+            setLocked(false);
+            members.refresh();
+            return null;
+          }}
+        />
+      </main>
+    );
+  }
   if (members.error && !members.data) {
     return (
       <main className="page">

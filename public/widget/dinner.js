@@ -19,15 +19,20 @@ const WHITE = Color.white();
 const round = (size, weight) =>
   weight === "bold" ? Font.boldRoundedSystemFont(size) : weight === "semi" ? Font.semiboldRoundedSystemFont(size) : Font.mediumRoundedSystemFont(size);
 
-module.exports = async function render({ base, token, member }) {
+module.exports = async function render({ base, token, member, key }) {
   const family = config.widgetFamily || "medium";
-  const { data, offline } = await load(base, token, member);
+  const { data, offline, locked } = await load(base, token, member, key);
+  imageKey = key;
   const w = new ListWidget();
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000); // iOS decides exactly when
   if (!data) {
     if (family.startsWith("accessory")) {
-      w.addText(family === "accessoryCircular" ? "🍛 ?" : "🍛 Offline");
+      w.addText(family === "accessoryCircular" ? "🍛 ?" : locked ? "🍛 Copy code again" : "🍛 Offline");
       return w;
+    }
+    if (locked) {
+      w.url = `${base}/h/${encodeURIComponent(token)}/widget`;
+      return problem(w, family, "Widget needs the family PIN", "Open the app: Family, Home Screen widget, copy the code again.");
     }
     return problem(w, family, "Can't reach Everyday Dinner", "Check your internet. It will try again soon.");
   }
@@ -49,14 +54,25 @@ module.exports = async function render({ base, token, member }) {
 
 // ---- Data: fetch, and keep the last good copy for when the phone is offline ----
 
-async function load(base, token, member) {
+/** The family key (from the loader), sent so the server lets the widget in without the PIN. */
+const withKey = (req, key) => {
+  if (key) req.headers = { "x-family-key": key };
+  return req;
+};
+let imageKey = "";
+
+async function load(base, token, member, key) {
   const fm = FileManager.local();
   const cache = fm.joinPath(fm.cacheDirectory(), "everyday-dinner-widget.json");
   const url = `${base}/api/h/${encodeURIComponent(token)}/widget${member ? `?member=${encodeURIComponent(member.trim())}` : ""}`;
   try {
-    const req = new Request(url);
+    const req = withKey(new Request(url), key);
     req.timeoutInterval = 15;
     const data = await req.loadJSON();
+    if (req.response && req.response.statusCode === 401) {
+      if (fm.fileExists(cache)) fm.remove(cache); // don't keep showing the family's dinner to a phone without the key
+      return { data: null, offline: false, locked: true };
+    }
     if (!data || !data.phase) throw new Error("bad reply");
     fm.writeString(cache, JSON.stringify(data));
     return { data, offline: false };
@@ -69,7 +85,7 @@ async function load(base, token, member) {
 async function image(url) {
   if (!url) return null;
   try {
-    const req = new Request(url);
+    const req = withKey(new Request(url), url.includes("/api/") ? imageKey : "");
     req.timeoutInterval = 15;
     return await req.loadImage();
   } catch (e) {

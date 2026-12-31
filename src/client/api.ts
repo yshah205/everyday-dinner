@@ -9,7 +9,19 @@ if (fromUrl) sessionStorage.setItem(NOW_KEY, fromUrl);
 if (fromUrl === "") sessionStorage.removeItem(NOW_KEY);
 export const debugNow = sessionStorage.getItem(NOW_KEY);
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message: string, public status = 0) {
+    super(message);
+  }
+}
+
+/** Fired when the server asks for the family PIN, so the app can show the PIN screen. */
+export const LOCKED_EVENT = "ed:locked";
+function failed(res: Response, data: unknown, fallback: string): never {
+  const message = (data as { error?: string }).error ?? `${fallback} (${res.status})`;
+  if (res.status === 401 && message === "Enter the family PIN") window.dispatchEvent(new Event(LOCKED_EVENT));
+  throw new ApiError(message, res.status);
+}
 
 async function request<T>(token: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -20,7 +32,7 @@ async function request<T>(token: string, path: string, init?: { method?: string;
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `Request failed (${res.status})`);
+  if (!res.ok) failed(res, data, "Request failed");
   return data as T;
 }
 
@@ -30,10 +42,14 @@ async function upload(token: string, path: string, photo: Blob): Promise<void> {
   if (debugNow) headers["x-debug-now"] = debugNow;
   const res = await fetch(`/api/h/${encodeURIComponent(token)}${path}`, { method: "PUT", headers, body: photo });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `Upload failed (${res.status})`);
+  if (!res.ok) failed(res, data, "Upload failed");
 }
 
 export const api = (token: string) => ({
+  access: () => request<{ pinSet: boolean; unlocked: boolean }>(token, "/access"),
+  unlock: (pin: string) => request(token, "/unlock", { body: { pin } }),
+  changePin: (next: string, current?: string) => request(token, "/pin", { method: "PUT", body: { next, current } }),
+  widgetKey: () => request<{ key: string | null }>(token, "/widget-key"),
   today: () => request<TodayView>(token, "/today"),
   swipe: (memberId: string, recipeId: string, yes: boolean | null) =>
     request<{ matched: boolean }>(token, "/swipe", { body: { memberId, recipeId, yes } }),

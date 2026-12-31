@@ -590,3 +590,90 @@ describe("the 2 pm deadline", () => {
     expect((await call("/propose", "2027-02-11T12:30:00Z", { body: { memberId: "m1", recipeId: "rajma-chawal" } })).status).toBe(200);
   });
 });
+
+// ---- The family PIN ----
+
+async function raw(path: string, init: { method?: string; body?: unknown; cookie?: string; key?: string; now?: string } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json", "x-debug-now": init.now ?? MON_MORNING };
+  if (init.cookie) headers.cookie = init.cookie;
+  if (init.key) headers["x-family-key"] = init.key;
+  const res = await exports.default.fetch(
+    new Request(`${BASE}${path}`, {
+      method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+    }),
+  );
+  return { status: res.status, cookie: res.headers.get("set-cookie"), text: await res.text() };
+}
+/** "ed_key_dev-family=abc..." from a Set-Cookie header. */
+const cookieOf = (setCookie: string | null) => setCookie!.split(";")[0];
+const keyOf = (setCookie: string | null) => cookieOf(setCookie).split("=")[1];
+
+describe("the family PIN", () => {
+  it("is open until a PIN is set, then every request needs the phone's key", async () => {
+    expect(JSON.parse((await raw("/access")).text)).toEqual({ pinSet: false, unlocked: true });
+    const set = await raw("/pin", { method: "PUT", body: { next: "4821" } });
+    expect(set.status).toBe(200);
+    expect(set.cookie).toMatch(/HttpOnly/i);
+    expect(set.cookie).toMatch(/Path=\/api\/h\/dev-family/);
+    // A stranger with the link gets nothing.
+    expect((await raw("/today")).status).toBe(401);
+    expect((await raw("/members")).status).toBe(401);
+    expect((await raw("/swipe", { body: { memberId: "m1", recipeId: "x", yes: true } })).status).toBe(401);
+    expect(JSON.parse((await raw("/access")).text)).toEqual({ pinSet: true, unlocked: false });
+    // The phone that set it is remembered; so is a widget sending the key as a header.
+    expect((await raw("/today", { cookie: cookieOf(set.cookie) })).status).toBe(200);
+    expect((await raw("/today", { key: keyOf(set.cookie) })).status).toBe(200);
+    expect((await raw("/today", { key: "0".repeat(64) })).status).toBe(401);
+  });
+
+  it("unlocks a new phone with the right PIN only", async () => {
+    await raw("/pin", { method: "PUT", body: { next: "4821" } });
+    expect((await raw("/unlock", { body: { pin: "1234" } })).status).toBe(401);
+    expect((await raw("/unlock", { body: { pin: "48211" } })).status).toBe(401);
+    const ok = await raw("/unlock", { body: { pin: "4821" } });
+    expect(ok.status).toBe(200);
+    expect((await raw("/today", { cookie: cookieOf(ok.cookie) })).status).toBe(200);
+    expect(JSON.parse((await raw("/access", { cookie: cookieOf(ok.cookie) })).text).unlocked).toBe(true);
+  });
+
+  it("never locks anyone out: the right PIN still works after many wrong tries", async () => {
+    await raw("/pin", { method: "PUT", body: { next: "4821" } });
+    for (let i = 0; i < 12; i++) expect((await raw("/unlock", { body: { pin: "0000" } })).status).toBe(401);
+    expect((await raw("/unlock", { body: { pin: "4821" } })).status).toBe(200);
+  });
+
+  it("changes the PIN only with the current one, and signs every other phone out", async () => {
+    const first = await raw("/pin", { method: "PUT", body: { next: "4821" } });
+    const phone = cookieOf(first.cookie);
+    expect((await raw("/pin", { method: "PUT", body: { current: "9999", next: "1357" }, cookie: phone })).status).toBe(401);
+    expect((await raw("/pin", { method: "PUT", body: { current: "4821", next: "12a4" }, cookie: phone })).status).toBe(400);
+    // Without being unlocked, even the right current PIN can't change it.
+    expect((await raw("/pin", { method: "PUT", body: { current: "4821", next: "1357" } })).status).toBe(401);
+    const changed = await raw("/pin", { method: "PUT", body: { current: "4821", next: "1357" }, cookie: phone });
+    expect(changed.status).toBe(200);
+    expect((await raw("/today", { cookie: phone })).status).toBe(401); // old key no longer works
+    expect((await raw("/today", { cookie: cookieOf(changed.cookie) })).status).toBe(200);
+    expect((await raw("/unlock", { body: { pin: "4821" } })).status).toBe(401);
+    expect((await raw("/unlock", { body: { pin: "1357" } })).status).toBe(200);
+  });
+
+  it("protects family photos, gives the widget its key, and never sends the PIN to a phone", async () => {
+    await today(MON_MORNING);
+    await decide();
+    await putPhoto("2027-01-11", MON_MORNING, JPEG());
+    const set = await raw("/pin", { method: "PUT", body: { next: "4821" } });
+    const phone = cookieOf(set.cookie);
+    expect((await raw("/photo/2027-01-11")).status).toBe(401);
+    expect((await raw("/photo/2027-01-11", { cookie: phone })).status).toBe(200);
+    expect(JSON.parse((await raw("/widget-key")).text).error).toBeDefined(); // locked
+    const { key } = JSON.parse((await raw("/widget-key", { cookie: phone })).text);
+    expect(key).toBe(keyOf(set.cookie));
+    expect((await raw("/widget", { key })).status).toBe(200);
+    for (const path of ["/today", "/members", "/recipes", "/widget", "/diary", "/access"]) {
+      const text = (await raw(path, { cookie: phone })).text;
+      expect(text, path).not.toMatch(/"salt"|"hash"|"pin":\{/);
+    }
+  });
+});

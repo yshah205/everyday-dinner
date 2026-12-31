@@ -9,9 +9,10 @@ import { useLive } from "../state";
 export function WidgetSetup() {
   const { api, token, me, run } = useApp();
   const { data: members } = useLive(api.members, 60000);
+  const { data: access } = useLive(api.widgetKey, 3600000);
   const [copied, setCopied] = useState(false);
   const name = members?.find((m) => m.id === me)?.name ?? "";
-  const code = loaderCode(location.origin, token);
+  const code = loaderCode(location.origin, token, access?.key ?? null);
 
   const copy = () =>
     run(async () => {
@@ -36,7 +37,7 @@ export function WidgetSetup() {
           Install <a href="https://apps.apple.com/app/scriptable/id1405459188">Scriptable</a> from the App Store (free).
         </li>
         <li>
-          <button className="btn primary wide" onClick={copy}>
+          <button className="btn primary wide" onClick={copy} disabled={!access}>
             {copied ? "Copied ✓" : "Copy the widget code"}
           </button>
         </li>
@@ -54,7 +55,8 @@ export function WidgetSetup() {
 
       <p className="muted small">
         Do this once per phone. After that it updates by itself. iPhone refreshes widgets every 15 minutes or so, so the app is
-        always more up to date than the widget. Works for Lock Screen widgets too.
+        always more up to date than the widget. Works for Lock Screen widgets too. The code holds this family's key, so
+        only paste it on family phones. If the family PIN changes, copy the code again.
       </p>
 
       <details className="card">
@@ -66,11 +68,12 @@ export function WidgetSetup() {
 }
 
 /** The small script pasted into Scriptable. Keep it short: everything else comes from the server. */
-export function loaderCode(origin: string, token: string): string {
+export function loaderCode(origin: string, token: string, key: string | null): string {
   return `// Everyday Dinner widget. Paste once into Scriptable; it updates itself.
 // In Edit Widget, put your name in Parameter so it knows when it's your turn.
 const BASE = ${JSON.stringify(origin)};
 const FAMILY = ${JSON.stringify(token)};
+const KEY = ${JSON.stringify(key ?? "")}; // lets the widget in without the family PIN
 
 const fm = FileManager.local();
 const file = fm.joinPath(fm.documentsDirectory(), "everyday-dinner-widget.js");
@@ -84,7 +87,7 @@ try {
 let widget;
 if (fm.fileExists(file)) {
   const render = importModule(file);
-  widget = await render({ base: BASE, token: FAMILY, member: args.widgetParameter || "" });
+  widget = await render({ base: BASE, token: FAMILY, member: args.widgetParameter || "", key: KEY });
 } else {
   widget = new ListWidget();
   widget.addText("Can't reach Everyday Dinner. It will try again soon.");

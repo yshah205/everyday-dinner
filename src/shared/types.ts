@@ -79,6 +79,8 @@ export interface Settings {
   weeknightMaxMin: number;
   /** "14:00": with the schedule on, dinner is decided at this time if nobody has yet. */
   decideTime?: string;
+  /** The family PIN, salted and hashed. Server only: never sent to a phone. */
+  pin?: { salt: string; hash: string };
 }
 
 export type PlanStatus = "open" | "locked" | "off";

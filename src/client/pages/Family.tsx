@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ALLERGENS, CONTAINS, DIETS, type Member } from "../../shared/types";
 import { useApp } from "../App";
 import { Face, toPeople } from "../components/People";
+import { PinPad } from "../components/PinPad";
 import { navigate, useLive } from "../state";
 
 const DIET_LABELS: Record<Member["diet"], string> = {
@@ -64,7 +65,58 @@ export function Family({ onSaved }: { onSaved: () => void }) {
         </span>
         <span aria-hidden="true">›</span>
       </button>
+      <ChangePin />
     </>
+  );
+}
+
+/** Change the family PIN: type the current one, then the new one. Every other phone then asks for it once. */
+function ChangePin() {
+  const { api } = useApp();
+  const [step, setStep] = useState<"closed" | "current" | "next" | "done">("closed");
+  const [current, setCurrent] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (step === "closed" || step === "done") {
+    return (
+      <button className="card row-link text-left" onClick={() => (setError(null), setStep("current"))}>
+        <span>
+          🔒 <strong>Change family PIN</strong>{" "}
+          <span className="muted">{step === "done" ? "· changed. Tell the family the new one" : "· everyone enters it once per phone"}</span>
+        </span>
+        <span aria-hidden="true">›</span>
+      </button>
+    );
+  }
+  return (
+    <div className="card pin-change">
+      <p>
+        <strong>{step === "current" ? "Current PIN" : "New PIN"}</strong>
+      </p>
+      <PinPad
+        key={`${step}${error}`}
+        initialError={error}
+        onSubmit={async (pin) => {
+          setError(null);
+          if (step === "current") {
+            setCurrent(pin);
+            setStep("next");
+            return null;
+          }
+          try {
+            await api.changePin(pin, current);
+          } catch (e) {
+            setStep("current");
+            setError(e instanceof Error ? e.message : "Something went wrong");
+            return null;
+          }
+          setStep("done");
+          return null;
+        }}
+      />
+      <button className="link quiet" onClick={() => setStep("closed")}>
+        Cancel
+      </button>
+    </div>
   );
 }
 

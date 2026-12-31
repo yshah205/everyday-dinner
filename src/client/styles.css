@@ -1564,3 +1564,74 @@ ol.plain {
   border-radius: 12px;
   margin: 10px 0 0;
 }
+
+/* ---- Family PIN ---- */
+
+.pin-page {
+  text-align: center;
+  padding-top: 12vh;
+}
+
+.pinpad {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 18px auto 0;
+  max-width: 300px;
+}
+
+.pin-dots {
+  display: flex;
+  gap: 18px;
+}
+
+.pin-dots span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+}
+
+.pin-dots span.on {
+  background: var(--accent);
+}
+
+.pin-dots.shake {
+  animation: pin-shake 0.35s;
+}
+
+@keyframes pin-shake {
+  25% { transform: translateX(-8px); }
+  75% { transform: translateX(8px); }
+}
+
+.pin-error {
+  min-height: 1.3em;
+  margin: 4px 0;
+  color: var(--danger);
+  font-size: 15px;
+}
+
+.pin-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 76px);
+  gap: 14px;
+}
+
+.pin-key {
+  height: 76px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line);
+  background: var(--card);
+  font-size: 28px;
+  font-weight: 600;
+  font-family: var(--round);
+}
+
+.pin-key:active {
+  background: var(--accent-soft);
+}
+
+.pin-change {
+  text-align: center;
+}
