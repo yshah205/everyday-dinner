@@ -89,10 +89,6 @@ function MemberForm({ member, onDone }: { member: Member; onDone: () => void }) 
         Name
         <input value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} />
       </label>
-      <label className="inline">
-        <input type="checkbox" checked={m.isCook} onChange={(e) => setM({ ...m, isCook: e.target.checked })} />
-        Usually cooks (breaks ties)
-      </label>
       <label>
         Diet
         <select value={m.diet} onChange={(e) => setM({ ...m, diet: e.target.value as Member["diet"] })}>

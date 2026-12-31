@@ -130,6 +130,15 @@ export class Repo {
     return row ? toPlan(row) : null;
   }
 
+  /** Finished days (decided or night off) before a date, newest first. */
+  async pastPlans(householdId: string, beforeDate: string, limit: number): Promise<Plan[]> {
+    const { results } = await this.db
+      .prepare("SELECT * FROM plans WHERE household_id = ? AND date < ? AND status IN ('locked', 'off') ORDER BY date DESC LIMIT ?")
+      .bind(householdId, beforeDate, limit)
+      .all<Record<string, string | number | null>>();
+    return results.map(toPlan);
+  }
+
   async openPlansBefore(householdId: string, date: string): Promise<Plan[]> {
     const { results } = await this.db
       .prepare("SELECT * FROM plans WHERE household_id = ? AND date < ? AND status = 'open'")

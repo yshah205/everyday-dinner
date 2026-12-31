@@ -33,6 +33,12 @@ beforeEach(async () => {
 const today = async (now: string) => (await call("/today", now)).json as TodayView;
 const recipe = (id: string) => SEED_RECIPES.find((r) => r.id === id)!;
 
+async function updateMember(id: string, change: Record<string, unknown>) {
+  const members = (await call("/members", MON_MORNING)).json as { id: string }[];
+  const current = members.find((m) => m.id === id);
+  return call(`/members/${id}`, MON_MORNING, { method: "PUT", body: { ...current, ...change } });
+}
+
 describe("the daily flow", () => {
   it("shows nothing before options time and refuses votes", async () => {
     const t = await today(MON_EARLY);
@@ -49,9 +55,8 @@ describe("the daily flow", () => {
     expect(new Set(t.options.map((o) => o.recipe.cuisine)).size).toBe(3);
     for (const o of t.options) {
       const r = recipe(o.recipe.id);
-      // Seed family: Person 3 is allergic to peanuts; Persons 1 and 2 avoid beef.
-      expect(r.ingredients.some((i) => i.allergens?.includes("peanut"))).toBe(false);
-      expect(r.contains).not.toContain("beef");
+      // The family is vegetarian: no meat, fish or eggs.
+      for (const c of ["beef", "pork", "poultry", "lamb", "fish", "shellfish", "egg"]) expect(r.contains).not.toContain(c);
     }
     // Same options for every phone.
     expect((await today(MON_MORNING)).options.map((o) => o.recipe.id)).toEqual(t.options.map((o) => o.recipe.id));
@@ -70,7 +75,17 @@ describe("the daily flow", () => {
     for (const staple of ["salt", "garlic", "basmati rice", "cooking oil"]) expect(keys).not.toContain(staple);
   });
 
-  it("gives a tie to the cook", async () => {
+  it("gives a tie to the higher-ranked dish when nobody is the cook", async () => {
+    const [a, b] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    await call("/vote", MON_MORNING, { body: { memberId: "m1", recipeId: b } });
+    await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: a } });
+    const t = await today(MON_AFTER_LOCK);
+    expect(t.chosen?.id).toBe(a);
+    expect(t.lockReason).toBe("Tie broken by the higher-ranked suggestion");
+  });
+
+  it("gives a tie to the cook, if someone is marked as cook", async () => {
+    await updateMember("m1", { isCook: true });
     const [a, b] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
     await call("/vote", MON_MORNING, { body: { memberId: "m2", recipeId: a } });
     await call("/vote", MON_MORNING, { body: { memberId: "m3", recipeId: a } });
@@ -142,11 +157,12 @@ describe("when none of the options fit", () => {
   });
 
   it("lets a member propose a specific dish, but not one that breaks an allergy", async () => {
+    await updateMember("m3", { allergies: ["peanut"] });
     await today(MON_MORNING);
     expect((await call("/propose", MON_MORNING, { body: { memberId: "m4", recipeId: "rajma-chawal" } })).status).toBe(200);
     const opt = (await today(MON_MORNING)).options.find((o) => o.recipe.id === "rajma-chawal");
     expect(opt?.votes).toContain("m4");
-    const peanut = await call("/propose", MON_MORNING, { body: { memberId: "m4", recipeId: "veg-pad-thai" } });
+    const peanut = await call("/propose", MON_MORNING, { body: { memberId: "m4", recipeId: "lemon-rice" } });
     expect(peanut.status).toBe(400);
   });
 
@@ -186,16 +202,32 @@ describe("nights off and groceries", () => {
   });
 });
 
+describe("recent dinners", () => {
+  it("lists finished days newest first, with ratings and nights off", async () => {
+    const monDish = (await today(MON_AFTER_LOCK)).chosen!.id;
+    await call("/rate", MON_EVENING, { body: { memberId: "m1", score: "loved" } });
+    await call("/rate", MON_EVENING, { body: { memberId: "m2", score: "fine" } });
+    await call("/night-off", TUE_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } });
+    expect((await today(TUE_MORNING)).history).toEqual([
+      expect.objectContaining({ date: "2027-01-11", dish: expect.objectContaining({ id: monDish }), offReason: null }),
+    ]);
+    const wed = await today("2027-01-13T12:30:00Z");
+    expect(wed.history.map((d) => d.date)).toEqual(["2027-01-12", "2027-01-11"]);
+    expect(wed.history[0]).toMatchObject({ dish: null, offReason: "Eating out" });
+    expect(wed.history[1].ratings).toHaveLength(2);
+  });
+
+  it("is empty on the first day and never includes today", async () => {
+    expect((await today(MON_AFTER_LOCK)).history).toEqual([]);
+  });
+});
+
 describe("family profile", () => {
   it("applies a new diet to the next day's options", async () => {
-    const members = (await call("/members", MON_MORNING)).json;
-    const p5 = members.find((m: { id: string }) => m.id === "m5");
-    const res = await call("/members/m5", MON_MORNING, { method: "PUT", body: { ...p5, diet: "vegetarian" } });
-    expect(res.status).toBe(200);
-    for (const o of (await today(TUE_MORNING)).options) {
-      const contains = recipe(o.recipe.id).contains;
-      for (const c of ["poultry", "fish", "egg", "beef"]) expect(contains).not.toContain(c);
-    }
+    expect((await updateMember("m5", { diet: "vegan" })).status).toBe(200);
+    const options = (await today(TUE_MORNING)).options;
+    expect(options.length).toBeGreaterThan(0);
+    for (const o of options) expect(recipe(o.recipe.id).contains).not.toContain("dairy");
   });
 
   it("rejects an invalid profile", async () => {
@@ -206,9 +238,11 @@ describe("family profile", () => {
 
 describe("bad requests", () => {
   it("rejects unknown members, dishes not on offer, bad JSON and unknown families", async () => {
-    const [a] = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    const offered = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    const [a] = offered;
+    const notOffered = SEED_RECIPES.find((r) => !offered.includes(r.id))!.id;
     expect((await call("/vote", MON_MORNING, { body: { memberId: "nobody", recipeId: a } })).status).toBe(404);
-    expect((await call("/vote", MON_MORNING, { body: { memberId: "m1", recipeId: "beef-stir-fry" } })).status).toBe(400);
+    expect((await call("/vote", MON_MORNING, { body: { memberId: "m1", recipeId: notOffered } })).status).toBe(400);
     expect((await call("/vote", MON_MORNING, { rawBody: "{not json" })).status).toBe(400);
     expect((await call("/rate", MON_MORNING, { body: { memberId: "m1", score: "loved" } })).status).toBe(409);
     const res = await exports.default.fetch(new Request("http://local/api/h/wrong-token/today"));

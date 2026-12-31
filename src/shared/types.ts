@@ -122,6 +122,16 @@ export interface TodayView {
   offReason: string | null;
   grocery: GroceryItemView[];
   ratings: { memberId: string; score: RatingScore }[];
+  /** The last few finished days, newest first. */
+  history: HistoryDay[];
+}
+
+export interface HistoryDay {
+  date: string;
+  /** The dish eaten, or null on a night off. */
+  dish: RecipeSummary | null;
+  offReason: string | null;
+  ratings: { memberId: string; score: RatingScore }[];
 }
 
 export interface WidgetView {

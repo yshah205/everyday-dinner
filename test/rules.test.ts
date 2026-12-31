@@ -4,8 +4,9 @@ import { buildGroceryList, type PantryStatus } from "../src/worker/engine/grocer
 import { isAllowed, pickOptions, rankRecipes, resolveDinner, type RankContext } from "../src/worker/engine/rules";
 import { addDays, localNow, toMinutes } from "../src/worker/engine/time";
 import { SEED_RECIPES } from "../src/worker/seed-data";
+import { TEST_ONLY_RECIPES } from "./fixtures";
 
-const byId = (id: string) => SEED_RECIPES.find((r) => r.id === id)!;
+const byId = (id: string) => [...SEED_RECIPES, ...TEST_ONLY_RECIPES].find((r) => r.id === id)!;
 
 function member(over: Partial<Member> = {}): Member {
   return { id: "m", name: "M", isCook: false, diet: "none", allergies: [], avoid: [], dislikes: [], ...over };
@@ -28,7 +29,7 @@ function ctx(over: Partial<RankContext> = {}): RankContext {
 
 describe("hard rules (allergies, diets, avoid)", () => {
   it("excludes a dish containing a member's allergen", () => {
-    expect(isAllowed(byId("veg-pad-thai"), [member({ allergies: ["peanut"] })])).toBe(false);
+    expect(isAllowed(byId("lemon-rice"), [member({ allergies: ["peanut"] })])).toBe(false);
     expect(isAllowed(byId("chana-masala"), [member({ allergies: ["peanut"] })])).toBe(true);
   });
 
@@ -46,7 +47,7 @@ describe("hard rules (allergies, diets, avoid)", () => {
 
   it("never ranks an allergen dish, even when nothing else is left", () => {
     // Every peanut-free dish was cooked recently, so only the peanut dish remains.
-    const recent = new Set(SEED_RECIPES.filter((r) => r.id !== "veg-pad-thai").map((r) => r.id));
+    const recent = new Set(SEED_RECIPES.filter((r) => r.id !== "lemon-rice").map((r) => r.id));
     const ranked = rankRecipes(SEED_RECIPES, ctx({ members: [member({ allergies: ["peanut"] })], recentIds: recent }));
     expect(ranked).toEqual([]);
   });
@@ -54,10 +55,10 @@ describe("hard rules (allergies, diets, avoid)", () => {
 
 describe("ranking", () => {
   it("excludes recently cooked and never-suggest dishes", () => {
-    const ranked = rankRecipes(SEED_RECIPES, ctx({ recentIds: new Set(["chana-masala"]), neverIds: new Set(["shakshuka"]) }));
+    const ranked = rankRecipes(SEED_RECIPES, ctx({ recentIds: new Set(["chana-masala"]), neverIds: new Set(["pav-bhaji"]) }));
     const ids = ranked.map((r) => r.id);
     expect(ids).not.toContain("chana-masala");
-    expect(ids).not.toContain("shakshuka");
+    expect(ids).not.toContain("pav-bhaji");
   });
 
   it("is deterministic for the same day and changes across days", () => {
@@ -69,29 +70,29 @@ describe("ranking", () => {
   });
 
   it("ranks long dishes lower on weeknights", () => {
-    const long = byId("turkey-chili"); // 60 min
-    const short = byId("black-bean-tacos"); // 25 min
+    const long = byId("veg-biryani"); // 60 min
+    const short = byId("poha"); // 25 min
     for (const date of ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14"]) {
       const ranked = rankRecipes([long, short], ctx({ date, weeknight: true })).map((r) => r.id);
-      expect(ranked).toEqual(["black-bean-tacos", "turkey-chili"]);
+      expect(ranked).toEqual(["poha", "veg-biryani"]);
     }
   });
 
   it("ranks a dish someone dislikes below an equivalent one", () => {
-    const ranked = rankRecipes([byId("okra-masala"), byId("aloo-gobi")], ctx({ members: [member({ dislikes: ["okra"] })] }));
-    expect(ranked.map((r) => r.id)).toEqual(["aloo-gobi", "okra-masala"]);
+    const ranked = rankRecipes([byId("bhindi-masala"), byId("aloo-gobi")], ctx({ members: [member({ dislikes: ["okra"] })] }));
+    expect(ranked.map((r) => r.id)).toEqual(["aloo-gobi", "bhindi-masala"]);
   });
 
   it("ranks a loved dish above a disliked one", () => {
     const ratings = new Map([
       ["aloo-gobi", ["disliked", "disliked"] as const],
-      ["okra-masala", ["loved", "loved"] as const],
+      ["bhindi-masala", ["loved", "loved"] as const],
     ]);
     const ranked = rankRecipes(
-      [byId("okra-masala"), byId("aloo-gobi")],
-      ctx({ ratings: new Map([...ratings].map(([k, v]) => [k, [...v]])), cookedIds: new Set(["aloo-gobi", "okra-masala"]) }),
+      [byId("bhindi-masala"), byId("aloo-gobi")],
+      ctx({ ratings: new Map([...ratings].map(([k, v]) => [k, [...v]])), cookedIds: new Set(["aloo-gobi", "bhindi-masala"]) }),
     );
-    expect(ranked[0].id).toBe("okra-masala");
+    expect(ranked[0].id).toBe("bhindi-masala");
   });
 });
 
@@ -192,7 +193,7 @@ describe("grocery list", () => {
   });
 
   it("merges duplicate ingredients across recipes", () => {
-    const lines = buildGroceryList([byId("chana-masala"), byId("chickpea-salad-bowl")], new Map());
+    const lines = buildGroceryList([byId("chana-masala"), { ...byId("chana-masala"), id: "chana-again" }], new Map());
     const chickpeas = lines.filter((l) => l.key === "chickpeas");
     expect(chickpeas).toHaveLength(1);
     expect(chickpeas[0].detail).toBe("4 cans");

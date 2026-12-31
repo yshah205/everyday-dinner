@@ -3,6 +3,7 @@
 import {
   MOODS,
   RATING_SCORES,
+  type HistoryDay,
   type Member,
   type Mood,
   type RatingScore,
@@ -141,10 +142,11 @@ export class DinnerService {
   async today(): Promise<TodayView> {
     const { plan, data } = await this.ensureToday();
     const date = this.local.date;
-    const [votes, grocery, ratings] = await Promise.all([
+    const [votes, grocery, ratings, history] = await Promise.all([
       this.repo.votes(this.h.id, date),
       this.repo.grocery(this.h.id, date),
       this.repo.ratings(this.h.id, date),
+      this.history(data, date),
     ]);
     const phase = !plan
       ? "early"
@@ -175,7 +177,24 @@ export class DinnerService {
       offReason: plan?.offReason ?? null,
       grocery,
       ratings,
+      history,
     };
+  }
+
+  /** What the family ate on the last 7 finished days. */
+  private async history(data: Loaded, today: string): Promise<HistoryDay[]> {
+    const plans = await this.repo.pastPlans(this.h.id, today, 7);
+    return Promise.all(
+      plans.map(async (p) => {
+        const recipe = p.status === "locked" && p.chosenId ? data.recipes.get(p.chosenId) : undefined;
+        return {
+          date: p.date,
+          dish: recipe ? summarize(recipe) : null,
+          offReason: p.status === "off" ? (p.offReason ?? "Night off") : null,
+          ratings: await this.repo.ratings(this.h.id, p.date),
+        };
+      }),
+    );
   }
 
   private async openPlan(): Promise<{ plan: Plan; data: Loaded }> {

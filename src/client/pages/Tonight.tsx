@@ -1,4 +1,5 @@
-import { MOODS, type Mood, type RatingScore, type RecipeSummary, type TodayView } from "../../shared/types";
+import { useState } from "react";
+import { MOODS, type HistoryDay, type Mood, type RatingScore, type RecipeSummary, type TodayView } from "../../shared/types";
 import { useApp } from "../App";
 import { navigate, useLive } from "../state";
 
@@ -15,6 +16,7 @@ export function Tonight() {
       {data.phase === "voting" && <Voting t={data} refresh={refresh} />}
       {(data.phase === "locked" || data.phase === "evening") && <Decided t={data} refresh={refresh} />}
       {data.phase === "off" && <Off t={data} refresh={refresh} />}
+      <History t={data} />
     </>
   );
 }
@@ -207,6 +209,56 @@ function NightOff({ refresh }: { refresh: () => void }) {
           Leftovers
         </button>
       </div>
+    </section>
+  );
+}
+
+/** "Yesterday", or a short weekday and date such as "Sat, Jan 9". */
+function dayLabel(date: string, today: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  const daysAgo = Math.round((new Date(`${today}T12:00:00Z`).getTime() - d.getTime()) / 86_400_000);
+  if (daysAgo === 1) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+const RATING_WORDS: Record<RatingScore, string> = { loved: "loved", fine: "fine", disliked: "didn't like" };
+
+function ratingSummary(day: HistoryDay): string {
+  return (Object.keys(RATING_WORDS) as RatingScore[])
+    .map((s) => [s, day.ratings.filter((r) => r.score === s).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([s, n]) => `${n} ${RATING_WORDS[s]}`)
+    .join(" · ");
+}
+
+function History({ t }: { t: TodayView }) {
+  const { base } = useApp();
+  const [all, setAll] = useState(false);
+  if (t.history.length === 0) return null;
+  const shown = all ? t.history : t.history.slice(0, 3);
+  return (
+    <section className="section">
+      <h2>Recent dinners</h2>
+      <ul className="list history">
+        {shown.map((day) => (
+          <li key={day.date}>
+            <span className="history-date">{dayLabel(day.date, t.date)}</span>
+            {day.dish ? (
+              <button className="history-dish" onClick={() => navigate(`${base}/recipe/${day.dish!.id}`)}>
+                <strong>{day.dish.name}</strong>
+                {day.ratings.length > 0 && <span className="muted small">{ratingSummary(day)}</span>}
+              </button>
+            ) : (
+              <span className="history-dish muted">{day.offReason}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {t.history.length > 3 && (
+        <button className="btn wide" onClick={() => setAll(!all)}>
+          {all ? "Show less" : `Show last ${t.history.length} days`}
+        </button>
+      )}
     </section>
   );
 }
