@@ -21,7 +21,8 @@ export default defineConfig({
 			SEED_FAMILY: bindings.text("1"),
 			DB: bindings.d1({
 				name: "everyday-dinner",
-				id: "00000000-0000-0000-0000-000000000000",
+				// The hosted database for the family copy; a local stand-in while developing.
+				id: process.env.ED_SHARE ? "ad284902-9da6-4996-8986-d5ce3434118d" : "00000000-0000-0000-0000-000000000000",
 			}),
 		},
 	},
