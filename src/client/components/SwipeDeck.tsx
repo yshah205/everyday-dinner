@@ -90,6 +90,7 @@ export function SwipeDeck({ t, refresh, lastHadText }: Props) {
       <div className="tonight-foot muted">
         <span>
           {finished.size} of {people.length} have swiped
+          {t.decideAt && ` · decides at ${clockText(t.decideAt)}`}
         </span>
         {waiting.length > 0 && finished.size > 0 && (
           <span className="row-tight">
@@ -284,4 +285,10 @@ function TopPicks({ t, people }: { t: TodayView; people: Person[] }) {
 function names(people: { name: string }[]): string {
   const n = people.map((p) => p.name);
   return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+}
+
+/** "16:00" → "4 pm", "18:30" → "6:30 pm". */
+export function clockText(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 }

@@ -15,6 +15,8 @@ export default defineConfig({
 		env: {
 			// The test clock and the reset button. Off in the copy shared with the family (ED_SHARE=1).
 			DEV_MODE: bindings.text(process.env.ED_SHARE ? "0" : "1"),
+			// The daily schedule (decide at 4 pm): on for the family, off while developing.
+			SCHEDULE: bindings.text(process.env.ED_SHARE ? "1" : "0"),
 			// Create our family and starter dishes on first use.
 			SEED_FAMILY: bindings.text("1"),
 			DB: bindings.d1({

@@ -10,7 +10,16 @@ export const DEFAULT_SETTINGS: Settings = {
   timezone: "America/New_York",
   noRepeatDays: 7,
   weeknightMaxMin: 45,
+  decideTime: "16:00",
 };
+
+/**
+ * Dishes that can't be made on the day they're chosen (dried beans soak overnight). Dinner is
+ * decided the same day, so these stay out of the daily cards; anyone can still suggest them.
+ * The others with prep notes have a shop-bought shortcut in their ingredients (canned
+ * chickpeas, ready batter, bought sprouts, handvo flour).
+ */
+export const NEEDS_OVERNIGHT = new Set(["rajma-chawal"]);
 
 // Real names live in family.local.ts, which git ignores. Without it, placeholders.
 const local = import.meta.glob<{ FAMILY_NAMES: string[] }>("./family.local.ts", { eager: true });

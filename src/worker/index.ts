@@ -11,6 +11,8 @@ export interface Env {
   DB: D1Database;
   DEV_MODE?: string;
   SEED_FAMILY?: string;
+  /** "1" turns on the daily schedule (decide at 4 pm). Off while developing. */
+  SCHEDULE?: string;
 }
 
 type AppEnv = { Bindings: Env; Variables: { service: DinnerService } };
@@ -26,6 +28,12 @@ function clock(c: Context<AppEnv>): Date {
     return d;
   }
   return new Date();
+}
+
+/** The schedule is on in the family's copy. Locally, a test can turn it on with x-debug-schedule. */
+function schedule(c: Context<AppEnv>): boolean {
+  if (c.env.SCHEDULE === "1") return true;
+  return isDev(c.env) && c.req.header("x-debug-schedule") === "1";
 }
 
 async function body(c: Context<AppEnv>): Promise<Record<string, unknown>> {
@@ -66,7 +74,7 @@ family.use("*", async (c, next) => {
   const repo = new Repo(c.env.DB);
   const household = await repo.householdByToken(token);
   if (!household) throw new HttpError(404, "Family not found");
-  c.set("service", new DinnerService(repo, household, clock(c)));
+  c.set("service", new DinnerService(repo, household, clock(c), schedule(c)));
   await next();
 });
 

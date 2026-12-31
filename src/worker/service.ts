@@ -15,12 +15,12 @@ import {
   type WidgetView,
 } from "../shared/types";
 import type { Household, Plan, Repo } from "./db/repo";
-import { DISH_EMOJI } from "./seed-data";
+import { DISH_EMOJI, NEEDS_OVERNIGHT } from "./seed-data";
 import { buildGroceryList, type PantryStatus } from "./engine/grocery";
 import { DISH_PHOTOS } from "../shared/dish-photos";
 import { macrosFor } from "../shared/nutrition";
 import { isAllowed, normalizeName, pickOptions, rankRecipes, resolveDinner, type RankContext } from "./engine/rules";
-import { addDays, isWeeknight, localNow, type LocalNow } from "./engine/time";
+import { addDays, isWeeknight, localNow, toMinutes, type LocalNow } from "./engine/time";
 
 export class HttpError extends Error {
   constructor(
@@ -58,8 +58,15 @@ export class DinnerService {
     private repo: Repo,
     private h: Household,
     private now: Date,
+    /** The daily schedule (auto-decide). On in the family's copy, off while developing. */
+    private schedule = false,
   ) {
     this.local = localNow(now, h.settings.timezone);
+  }
+
+  /** When today's dinner gets decided automatically, or null with the schedule off. */
+  private get decideAt(): string | null {
+    return this.schedule ? (this.h.settings.decideTime ?? "16:00") : null;
   }
 
   private async load(): Promise<Loaded> {
@@ -92,17 +99,20 @@ export class DinnerService {
     };
   }
 
+  /** Dishes in suggestion order, leaving out ones that need overnight prep (dinner is same-day). */
   private async ranked(data: Loaded): Promise<Recipe[]> {
-    return rankRecipes([...data.recipes.values()], await this.rankContext(data));
+    const doable = [...data.recipes.values()].filter((r) => !NEEDS_OVERNIGHT.has(r.id));
+    return rankRecipes(doable, await this.rankContext(data));
   }
 
   /** Decides the day: a match if given, else the dish with the most yeses (swipes and votes together). */
-  private async lockPlan(plan: Plan, data: Loaded, match?: string): Promise<Plan> {
+  private async lockPlan(plan: Plan, data: Loaded, match?: string, auto?: string): Promise<Plan> {
     const [votes, likes] = await Promise.all([this.repo.votes(this.h.id, plan.date), this.repo.likes(this.h.id, plan.date)]);
     const seen = new Set(votes.map((v) => `${v.memberId}|${v.recipeId}`));
     const yeses = [...votes, ...likes.filter((l) => l.yes && !seen.has(`${l.memberId}|${l.recipeId}`))];
     const cookIds = new Set(data.members.filter((m) => m.isCook).map((m) => m.id));
-    const result = match ? { recipeId: match, reason: MATCH_REASON } : resolveDinner(plan.optionIds, yeses, cookIds);
+    const resolved = match ? { recipeId: match, reason: MATCH_REASON } : resolveDinner(plan.optionIds, yeses, cookIds);
+    const result = resolved && auto ? { ...resolved, reason: `Decided at ${clockText(auto)}: ${lower(resolved.reason)}` } : resolved;
     const locked: Plan = {
       ...plan,
       status: "locked",
@@ -138,6 +148,12 @@ export class DinnerService {
         lockReason: null,
         offReason: null,
       });
+    }
+    // The daily deadline: if nobody has decided by then, the dish with the most yeses wins.
+    // Once someone taps "Change dinner" after that, it's theirs to decide (no second auto-decide).
+    const at = this.decideAt;
+    if (at && plan.status === "open" && plan.lockReason !== REOPENED && this.local.minutes >= toMinutes(at)) {
+      plan = await this.lockPlan(plan, data, undefined, at);
     }
     return { plan, data };
   }
@@ -176,9 +192,10 @@ export class DinnerService {
         .filter((m) => (plan?.optionIds ?? []).length > 0 && plan!.optionIds.every((id) => likes.some((l) => l.memberId === m.id && l.recipeId === id)))
         .map((m) => m.id),
       matched: plan?.status === "locked" && plan.lockReason === MATCH_REASON,
+      decideAt: plan?.status === "open" && plan.lockReason !== REOPENED ? this.decideAt : null,
       canAskOthers: plan?.status === "open" && plan.otherRounds < 2,
       chosen: chosen ? summarize(chosen) : null,
-      lockReason: plan?.lockReason ?? null,
+      lockReason: plan?.status === "locked" ? plan.lockReason : null,
       offReason: plan?.offReason ?? null,
       grocery,
       ratings,
@@ -394,7 +411,7 @@ export class DinnerService {
     const { plan, data } = await this.ensureToday();
     this.requireMember(data, memberId);
     if (!plan || plan.status !== "locked") throw new HttpError(409, "Dinner isn't decided yet");
-    await this.repo.savePlan(this.h.id, { ...plan, status: "open", chosenId: null, lockReason: null });
+    await this.repo.savePlan(this.h.id, { ...plan, status: "open", chosenId: null, lockReason: REOPENED });
     await this.repo.replaceGrocery(this.h.id, plan.date, []);
   }
 
@@ -480,6 +497,7 @@ export class DinnerService {
       date: t.date,
       phase: t.phase,
       url: page,
+      decideAt: t.decideAt,
       groceriesUrl: `${page}/groceries`,
       swiped: finished.size,
       family: t.members.length,
@@ -525,6 +543,17 @@ export class DinnerService {
 /** How many cards a day starts with. */
 const DECK_SIZE = 8;
 const MATCH_REASON = "It's a match: everyone said yes";
+/** Marks a day someone re-opened with "Change dinner", so the deadline doesn't decide it again. */
+const REOPENED = "reopened";
+
+/** "16:00" → "4 pm", "18:30" → "6:30 pm". */
+function clockText(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const hour = h % 12 || 12;
+  return `${hour}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const MAX_PHOTO_BYTES = 400_000;
 
 /** Recognises JPEG, PNG and WebP by their first bytes, so a wrong file type is refused. */

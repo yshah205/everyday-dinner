@@ -77,6 +77,8 @@ export interface Settings {
   noRepeatDays: number;
   /** On weeknights (Mon–Thu), dishes longer than this rank lower. */
   weeknightMaxMin: number;
+  /** "16:00": with the schedule on, dinner is decided at this time if nobody has yet. */
+  decideTime?: string;
 }
 
 export type PlanStatus = "open" | "locked" | "off";
@@ -134,6 +136,8 @@ export interface TodayView {
   swipedAll: string[];
   /** True when dinner was decided because everyone said yes to it. */
   matched: boolean;
+  /** "16:00" when dinner will be decided automatically today; null if not. */
+  decideAt: string | null;
   chosen: RecipeSummary | null;
   lockReason: string | null;
   offReason: string | null;
@@ -170,6 +174,8 @@ export interface WidgetView {
   phase: Phase;
   /** The family page; tapping the widget opens it. */
   url: string;
+  /** "16:00" when dinner will be decided automatically today; null if not. */
+  decideAt: string | null;
   groceriesUrl: string;
   /** How many people have finished swiping, out of how many. */
   swiped: number;

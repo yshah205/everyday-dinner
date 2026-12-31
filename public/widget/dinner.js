@@ -204,7 +204,7 @@ async function choosing(w, d, family) {
     w.addSpacer();
     progress(w, d);
     w.addSpacer(4);
-    small(w.addText(d.leader ? `Leading: ${d.leader.name}` : `${d.swiped} of ${d.family} have swiped`), 11, MUTED, 1, 2);
+    small(w.addText(d.decideAt ? `Decides at ${clockText(d.decideAt)}` : d.leader ? `Leading: ${d.leader.name}` : `${d.swiped} of ${d.family} have swiped`), 11, MUTED, 1, 2);
     return;
   }
 
@@ -220,7 +220,8 @@ async function choosing(w, d, family) {
   col.addSpacer();
   progress(col, d);
   col.addSpacer(4);
-  if (d.waiting.length) small(col.addText(`Waiting on ${names(d.waiting)}`), 12, MUTED, 1, 2);
+  const waitLine = d.waiting.length ? `Waiting on ${names(d.waiting)}` : "Everyone's in";
+  small(col.addText(d.decideAt ? `${waitLine} · decides at ${clockText(d.decideAt)}` : waitLine), 12, MUTED, 1, 2);
 
   if (d.leader) {
     row.addSpacer(10);
@@ -389,6 +390,12 @@ function small(t, size, color, opacity, lines) {
   t.lineLimit = lines || 1;
   t.minimumScaleFactor = 0.85;
   return t;
+}
+
+/** "16:00" → "4 pm". */
+function clockText(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`;
 }
 
 function names(list) {

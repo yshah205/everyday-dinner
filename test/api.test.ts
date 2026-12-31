@@ -13,11 +13,15 @@ const MON_NOON = "2027-01-11T17:00:00Z"; // 12:00
 const MON_EVENING = "2027-01-12T00:45:00Z"; // 19:45
 const TUE_MORNING = "2027-01-12T12:30:00Z"; // Tue 07:30
 
-async function call(path: string, now: string, init: { method?: string; body?: unknown; rawBody?: string } = {}) {
+async function call(
+  path: string,
+  now: string,
+  init: { method?: string; body?: unknown; rawBody?: string; schedule?: boolean } = {},
+) {
   const res = await exports.default.fetch(
     new Request(`${BASE}${path}`, {
       method: init.method ?? (init.body !== undefined || init.rawBody !== undefined ? "POST" : "GET"),
-      headers: { "content-type": "application/json", "x-debug-now": now },
+      headers: { "content-type": "application/json", "x-debug-now": now, ...(init.schedule ? { "x-debug-schedule": "1" } : {}) },
       body: init.rawBody ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
     }),
   );
@@ -522,5 +526,67 @@ describe("swiping", () => {
     expect((await call("/propose", MON_MORNING, { body: { memberId: "m2", recipeId: extra.id } })).status).toBe(200);
     const card = (await today(MON_MORNING)).options.find((o) => o.recipe.id === extra.id)!;
     expect(card.yes).toEqual(["m2"]);
+  });
+});
+
+// ---- The daily schedule: dinner is decided the same day, at 4 pm ----
+
+const MON_3PM = "2027-01-11T20:00:00Z"; // 15:00 local
+const MON_4PM = "2027-01-11T21:00:00Z"; // 16:00 local
+const sched = (path: string, now: string, init: { method?: string; body?: unknown } = {}) => call(path, now, { ...init, schedule: true });
+
+describe("the 4 pm deadline", () => {
+  it("decides the dish with the most yeses at 4 pm, not before", async () => {
+    const t = (await sched("/today", MON_MORNING)).json as TodayView;
+    expect(t.decideAt).toBe("16:00");
+    const pick = t.options[3].recipe.id;
+    await sched("/swipe", MON_MORNING, { body: { memberId: "m1", recipeId: pick, yes: true } });
+    await sched("/swipe", MON_MORNING, { body: { memberId: "m2", recipeId: pick, yes: true } });
+    expect((await sched("/today", MON_3PM)).json.phase).toBe("voting");
+    const at4 = (await sched("/today", MON_4PM)).json as TodayView;
+    expect(at4).toMatchObject({ phase: "locked", decideAt: null, chosen: expect.objectContaining({ id: pick }) });
+    expect(at4.lockReason).toBe("Decided at 4 pm: most votes (2)");
+    expect(at4.grocery.length).toBeGreaterThan(0);
+  });
+
+  it("decides even if the first person opens the app after 4 pm", async () => {
+    const t = (await sched("/today", MON_EVENING)).json as TodayView;
+    expect(t.phase).toBe("locked");
+    expect(t.lockReason).toMatch(/^Decided at 4 pm: /);
+  });
+
+  it("leaves it to the family after someone taps Change dinner", async () => {
+    await sched("/today", MON_4PM);
+    expect((await sched("/undecide", MON_4PM, { body: { memberId: "m1" } })).status).toBe(200);
+    const t = (await sched("/today", MON_EVENING)).json as TodayView;
+    expect(t).toMatchObject({ phase: "voting", decideAt: null, lockReason: null });
+    expect((await sched("/decide", MON_EVENING, { body: { memberId: "m1" } })).status).toBe(200);
+  });
+
+  it("a match before 4 pm decides it straight away; a night off is left alone", async () => {
+    const pick = ((await sched("/today", MON_MORNING)).json as TodayView).options[0].recipe.id;
+    for (const m of MEMBERS) await sched("/swipe", MON_MORNING, { body: { memberId: m, recipeId: pick, yes: true } });
+    expect((await sched("/today", MON_MORNING)).json).toMatchObject({ phase: "locked", matched: true });
+    await sched("/night-off", TUE_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } });
+    expect((await sched("/today", "2027-01-12T22:00:00Z")).json.phase).toBe("off");
+  });
+
+  it("is off unless switched on (the local test copy)", async () => {
+    const t = await today(MON_EVENING);
+    expect(t).toMatchObject({ phase: "voting", decideAt: null });
+    expect((await call("/widget", MON_EVENING)).json.decideAt).toBeNull();
+    expect((await sched("/widget", MON_MORNING)).json.decideAt).toBe("16:00");
+  });
+
+  it("never puts a dish that needs overnight soaking in the daily cards", async () => {
+    for (let n = 0; n < 30; n++) {
+      const at = new Date(Date.parse(MON_MORNING) + n * 86_400_000).toISOString();
+      const t = await today(at);
+      expect(t.options.map((o) => o.recipe.id)).not.toContain("rajma-chawal");
+      await call("/more", at, { body: { memberId: "m1" } });
+      expect((await today(at)).options.map((o) => o.recipe.id)).not.toContain("rajma-chawal");
+    }
+    // It can still be suggested on purpose.
+    expect((await call("/propose", "2027-02-11T12:30:00Z", { body: { memberId: "m1", recipeId: "rajma-chawal" } })).status).toBe(200);
   });
 });
