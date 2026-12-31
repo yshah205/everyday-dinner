@@ -1,0 +1,152 @@
+import { useState } from "react";
+import { ALLERGENS, CONTAINS, DIETS, type Member } from "../../shared/types";
+import { useApp } from "../App";
+import { useLive } from "../state";
+
+const DIET_LABELS: Record<Member["diet"], string> = {
+  none: "No restrictions",
+  vegetarian: "Vegetarian (no egg)",
+  eggetarian: "Vegetarian + egg",
+  vegan: "Vegan",
+  pescatarian: "Pescatarian",
+};
+
+export function Family({ onSaved }: { onSaved: () => void }) {
+  const { api, me, setMe } = useApp();
+  const { data, error, refresh } = useLive(api.members, 60000);
+  const [editing, setEditing] = useState<string | null>(null);
+  if (!data) return <p className="muted">{error ?? "Loading…"}</p>;
+  const meName = data.find((m) => m.id === me)?.name;
+
+  return (
+    <>
+      <h1>Family</h1>
+      <p className="muted">
+        This phone belongs to <strong>{meName}</strong>.{" "}
+        <button className="link" onClick={() => setMe(null)}>
+          Switch person
+        </button>
+      </p>
+      <div className="stack">
+        {data.map((m) =>
+          editing === m.id ? (
+            <MemberForm
+              key={m.id}
+              member={m}
+              onDone={() => {
+                setEditing(null);
+                refresh();
+                onSaved();
+              }}
+            />
+          ) : (
+            <button key={m.id} className="card text-left member" onClick={() => setEditing(m.id)}>
+              <span className="option-name small-name">
+                {m.name} {m.isCook && <span className="pill">Cook</span>}
+              </span>
+              <span className="muted small">{describe(m)}</span>
+            </button>
+          ),
+        )}
+      </div>
+      <p className="muted small">Allergies and diets are never broken by a suggestion. Dislikes just make a dish less likely.</p>
+    </>
+  );
+}
+
+function describe(m: Member): string {
+  const parts = [DIET_LABELS[m.diet]];
+  if (m.allergies.length) parts.push(`allergic to ${m.allergies.join(", ")}`);
+  if (m.avoid.length) parts.push(`avoids ${m.avoid.join(", ")}`);
+  if (m.dislikes.length) parts.push(`dislikes ${m.dislikes.join(", ")}`);
+  return parts.join(" · ");
+}
+
+function toggle<T>(list: T[], item: T): T[] {
+  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+}
+
+function MemberForm({ member, onDone }: { member: Member; onDone: () => void }) {
+  const { api, run } = useApp();
+  const [m, setM] = useState(member);
+  const [dislikes, setDislikes] = useState(member.dislikes.join(", "));
+  const save = () =>
+    run(
+      () =>
+        api.updateMember({
+          ...m,
+          dislikes: dislikes
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
+        }),
+      onDone,
+    );
+
+  return (
+    <div className="card form">
+      <label>
+        Name
+        <input value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} />
+      </label>
+      <label className="inline">
+        <input type="checkbox" checked={m.isCook} onChange={(e) => setM({ ...m, isCook: e.target.checked })} />
+        Usually cooks (breaks ties)
+      </label>
+      <label>
+        Diet
+        <select value={m.diet} onChange={(e) => setM({ ...m, diet: e.target.value as Member["diet"] })}>
+          {DIETS.map((d) => (
+            <option key={d} value={d}>
+              {DIET_LABELS[d]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <fieldset>
+        <legend>Allergies</legend>
+        <div className="row wrap">
+          {ALLERGENS.map((a) => (
+            <button
+              key={a}
+              type="button"
+              className={`chip ${m.allergies.includes(a) ? "on" : ""}`}
+              aria-pressed={m.allergies.includes(a)}
+              onClick={() => setM({ ...m, allergies: toggle(m.allergies, a) })}
+            >
+              {a}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Doesn't eat</legend>
+        <div className="row wrap">
+          {CONTAINS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`chip ${m.avoid.includes(c) ? "on" : ""}`}
+              aria-pressed={m.avoid.includes(c)}
+              onClick={() => setM({ ...m, avoid: toggle(m.avoid, c) })}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label>
+        Dislikes (comma separated)
+        <input value={dislikes} placeholder="mushrooms, okra" onChange={(e) => setDislikes(e.target.value)} />
+      </label>
+      <div className="row">
+        <button className="btn grow ghost" onClick={onDone}>
+          Cancel
+        </button>
+        <button className="btn grow primary" onClick={save}>
+          Save
+        </button>
+      </div>
+    </div>
+  );
+}

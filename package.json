@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.app.json",
     "test": "vitest run",
     "e2e": "playwright test",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build",
+    "deploy": "cf deploy"
   },
   "dependencies": {
     "hono": "5.0.7",
@@ -24,6 +25,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "6.4.0",
+    "cf": "1.4.0",
     "typescript": "6.0.3",
     "vite": "8.4.6",
     "vitest": "5.1.2",

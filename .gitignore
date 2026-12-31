@@ -6,3 +6,8 @@ test-results/
 playwright-report/
 # Real family details never go in git.
 family.local.*
+
+!.dev.vars.example
+.env*
+!.env.example
+.cloudflare/

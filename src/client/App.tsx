@@ -1,0 +1,119 @@
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { api, debugNow, type Api } from "./api";
+import { Family } from "./pages/Family";
+import { Groceries } from "./pages/Groceries";
+import { RecipePage } from "./pages/Recipe";
+import { Recipes } from "./pages/Recipes";
+import { Tonight } from "./pages/Tonight";
+import { WhoAreYou } from "./pages/WhoAreYou";
+import { navigate, useLive, useMe, usePath } from "./state";
+
+interface Ctx {
+  token: string;
+  api: Api;
+  me: string;
+  setMe: (id: string | null) => void;
+  /** Runs an action and shows its error, if any, as a short message. */
+  run: (action: () => Promise<unknown>, after?: () => void) => Promise<void>;
+  base: string;
+}
+
+const AppCtx = createContext<Ctx | null>(null);
+export const useApp = () => useContext(AppCtx)!;
+
+export function App() {
+  const path = usePath();
+  const match = /^\/h\/([^/]+)(\/.*)?$/.exec(path);
+  if (!match) return <Landing />;
+  return <FamilyApp key={match[1]} token={decodeURIComponent(match[1])} sub={match[2] ?? "/"} />;
+}
+
+function Landing() {
+  return (
+    <main className="page landing">
+      <h1>Everyday Dinner</h1>
+      <p className="muted">Open your family's link to get started.</p>
+      {import.meta.env.DEV && (
+        <button className="btn primary" onClick={() => navigate("/h/dev-family")}>
+          Open the test family
+        </button>
+      )}
+    </main>
+  );
+}
+
+function FamilyApp({ token, sub }: { token: string; sub: string }) {
+  const client = useMemo(() => api(token), [token]);
+  const [me, setMe] = useMe(token);
+  const [toast, setToast] = useState<string | null>(null);
+  const members = useLive(client.members, 60000);
+
+  const run = useCallback(async (action: () => Promise<unknown>, after?: () => void) => {
+    try {
+      await action();
+      after?.();
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Something went wrong");
+      setTimeout(() => setToast(null), 3500);
+    }
+  }, []);
+
+  if (members.error && !members.data) {
+    return (
+      <main className="page">
+        <h1>Family not found</h1>
+        <p className="muted">Check the link and try again.</p>
+      </main>
+    );
+  }
+  if (!members.data) return <main className="page muted">Loading…</main>;
+  const meValid = me && members.data.some((m) => m.id === me) ? me : null;
+  if (!meValid) return <WhoAreYou members={members.data} onPick={setMe} />;
+
+  const base = `/h/${encodeURIComponent(token)}`;
+  const ctx: Ctx = { token, api: client, me: meValid, setMe, run, base };
+  let page: ReactNode;
+  let tab = "tonight";
+  if (sub === "/groceries") {
+    page = <Groceries />;
+    tab = "groceries";
+  } else if (sub === "/recipes") {
+    page = <Recipes />;
+    tab = "recipes";
+  } else if (sub.startsWith("/recipe/")) {
+    page = <RecipePage id={decodeURIComponent(sub.slice("/recipe/".length))} />;
+    tab = "recipes";
+  } else if (sub === "/family") {
+    page = <Family onSaved={members.refresh} />;
+    tab = "family";
+  } else {
+    page = <Tonight />;
+  }
+
+  return (
+    <AppCtx.Provider value={ctx}>
+      {debugNow && <div className="debug-bar">Test clock: {new Date(debugNow).toLocaleString()}</div>}
+      <main className="page">{page}</main>
+      {toast && (
+        <div className="toast" role="alert">
+          {toast}
+        </div>
+      )}
+      <nav className="tabs" aria-label="Sections">
+        <Tab id="tonight" label="Tonight" to={base} current={tab} icon="🍽" />
+        <Tab id="groceries" label="Groceries" to={`${base}/groceries`} current={tab} icon="🛒" />
+        <Tab id="recipes" label="Recipes" to={`${base}/recipes`} current={tab} icon="📖" />
+        <Tab id="family" label="Family" to={`${base}/family`} current={tab} icon="👪" />
+      </nav>
+    </AppCtx.Provider>
+  );
+}
+
+function Tab({ id, label, to, current, icon }: { id: string; label: string; to: string; current: string; icon: string }) {
+  return (
+    <button className={`tab ${current === id ? "active" : ""}`} aria-current={current === id ? "page" : undefined} onClick={() => navigate(to)}>
+      <span aria-hidden="true">{icon}</span>
+      {label}
+    </button>
+  );
+}
