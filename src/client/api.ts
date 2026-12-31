@@ -1,6 +1,6 @@
 // Talks to the Worker API. Every call goes through `request` so errors surface the same way.
 
-import type { Member, Mood, RatingScore, Recipe, RecipeSummary, TodayView } from "../shared/types";
+import type { DiaryView, Member, Mood, RatingScore, Recipe, RecipeSummary, TodayView } from "../shared/types";
 
 /** A test clock for trying different times of day locally: open the page with ?now=2027-01-11T16:05:00Z */
 const NOW_KEY = "ed:debug-now";
@@ -24,6 +24,15 @@ async function request<T>(token: string, path: string, init?: { method?: string;
   return data as T;
 }
 
+/** Sends a photo as raw bytes (not JSON). */
+async function upload(token: string, path: string, photo: Blob): Promise<void> {
+  const headers: Record<string, string> = { "content-type": photo.type };
+  if (debugNow) headers["x-debug-now"] = debugNow;
+  const res = await fetch(`/api/h/${encodeURIComponent(token)}${path}`, { method: "PUT", headers, body: photo });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `Upload failed (${res.status})`);
+}
+
 export const api = (token: string) => ({
   today: () => request<TodayView>(token, "/today"),
   vote: (memberId: string, recipeId: string) => request(token, "/vote", { body: { memberId, recipeId } }),
@@ -39,6 +48,11 @@ export const api = (token: string) => ({
   recipes: () => request<{ recipe: RecipeSummary; allowed: boolean; never: boolean }[]>(token, "/recipes"),
   recipe: (id: string) => request<Recipe>(token, `/recipes/${encodeURIComponent(id)}`),
   members: () => request<Member[]>(token, "/members"),
+  diary: (month?: string) => request<DiaryView>(token, `/diary${month ? `?month=${month}` : ""}`),
+  addPhoto: (memberId: string, date: string, photo: Blob) =>
+    upload(token, `/photo/${date}?memberId=${encodeURIComponent(memberId)}`, photo),
+  removePhoto: (memberId: string, date: string) =>
+    request(token, `/photo/${date}?memberId=${encodeURIComponent(memberId)}`, { method: "DELETE" }),
   updateMember: (m: Member) => request(token, `/members/${encodeURIComponent(m.id)}`, { method: "PUT", body: m }),
 });
 

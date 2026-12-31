@@ -6,6 +6,7 @@ import { MOODS, type HistoryDay, type Mood, type RatingScore, type TodayView } f
 import { useApp } from "../App";
 import { DishPhoto } from "../components/DishPhoto";
 import { Faces, toPeople } from "../components/People";
+import { PhotoButton } from "../components/PhotoButton";
 import { navigate, useLive } from "../state";
 
 const MOOD_LABELS: Record<Mood, string> = { light: "🥗 Light", quick: "⚡ Quick", filling: "🍛 Filling", spicy: "🌶️ Spicy" };
@@ -81,12 +82,12 @@ function WeekStrip({ t, picked, onPick }: { t: TodayView; picked: string | null;
 
 function TodayMark({ t }: { t: TodayView }) {
   if (t.phase === "off") return <>{offMark(t.offReason)}</>;
-  if (t.chosen) return <DishPhoto id={t.chosen.id} emoji={t.chosen.emoji} name={t.chosen.name} />;
+  if (t.chosen) return <DishPhoto id={t.chosen.id} emoji={t.chosen.emoji} name={t.chosen.name} photo={t.photo?.url} />;
   return <>?</>;
 }
 
 function DayMark({ h }: { h: HistoryDay }) {
-  if (h.dish) return <DishPhoto id={h.dish.id} emoji={h.dish.emoji} name={h.dish.name} />;
+  if (h.dish) return <DishPhoto id={h.dish.id} emoji={h.dish.emoji} name={h.dish.name} photo={h.photo?.url} />;
   return <>{offMark(h.offReason)}</>;
 }
 
@@ -110,7 +111,7 @@ function DayDetail({ date, day }: { date: string; day?: HistoryDay }) {
   return (
     <button className="card day-detail text-left" onClick={() => navigate(`${base}/recipe/${day.dish!.id}`)}>
       <span className="thumb">
-        <DishPhoto id={day.dish.id} emoji={day.dish.emoji} name={day.dish.name} />
+        <DishPhoto id={day.dish.id} emoji={day.dish.emoji} name={day.dish.name} photo={day.photo?.url} />
       </span>
       <span className="grow">
         <span className="muted small">{when}</span>
@@ -136,7 +137,7 @@ function RateLastNight({ t, refresh }: Props) {
     <div className="card rating" style={{ marginBottom: 14 }}>
       <div className="rate-card m0">
         <span className="thumb">
-          <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} />
+          <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} photo={last.photo?.url} />
         </span>
         <p className="m0">
           <strong>How was last night's {dish.name.toLowerCase()}?</strong>
@@ -151,6 +152,7 @@ function RateLastNight({ t, refresh }: Props) {
           </button>
         ))}
       </div>
+      {!last.photo && <PhotoButton date={last.date} label="📸 Add a photo of it" className="link quiet" onDone={refresh} />}
     </div>
   );
 }
@@ -209,6 +211,7 @@ function Voting({ t, refresh }: Props) {
                 <span className="tile-name">{o.recipe.name}</span>
                 <span className="tile-meta">
                   {o.recipe.totalMin} min · {o.recipe.difficulty}
+                  {o.lastHad && ` · ${lastHadText(o.lastHad, t.date)}`}
                 </span>
               </span>
               <Faces people={votersOf(o.recipe.id)} />
@@ -270,11 +273,13 @@ function Decided({ t, refresh }: Props) {
     );
   }
   const dish = t.chosen;
+  const by = t.photo && t.members.find((m) => m.id === t.photo!.by)?.name;
   return (
     <section className="card hero-card">
       <div className="hero-photo">
-        <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} />
+        <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} photo={t.photo?.url} />
         <span className="pill light">Tonight 🎉</span>
+        {by && <span className="pill light photo-by">📸 {by}</span>}
       </div>
       <div className="hero-body">
         <div>
@@ -293,6 +298,12 @@ function Decided({ t, refresh }: Props) {
             Recipe
           </button>
         </div>
+        <PhotoButton
+          date={t.date}
+          label={t.photo ? "📸 Retake photo" : "📸 Add tonight's photo"}
+          className={t.photo ? "link quiet" : "btn wide ghost"}
+          onDone={refresh}
+        />
         <div>{change}</div>
       </div>
     </section>
@@ -397,7 +408,17 @@ function ratingSummary(day: HistoryDay): string {
     .join(" · ");
 }
 
-function offMark(reason: string | null): string {
+/** "had last week", "had 3 weeks ago", "had in March". */
+export function lastHadText(date: string, today: string): string {
+  const days = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${date}T12:00:00Z`)) / 86_400_000);
+  if (days <= 1) return "had yesterday";
+  if (days < 7) return `had ${days} days ago`;
+  if (days < 14) return "had last week";
+  if (days < 60) return `had ${Math.floor(days / 7)} weeks ago`;
+  return `had in ${new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { month: "long", timeZone: "UTC" })}`;
+}
+
+export function offMark(reason: string | null): string {
   if (reason === "Eating out") return "🍴";
   if (reason === "Leftovers") return "🫙";
   return "🌙";

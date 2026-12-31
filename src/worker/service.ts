@@ -3,8 +3,10 @@
 import {
   MOODS,
   RATING_SCORES,
+  type DiaryView,
   type HistoryDay,
   type Member,
+  type PhotoInfo,
   type Mood,
   type RatingScore,
   type Recipe,
@@ -52,7 +54,7 @@ export class DinnerService {
   constructor(
     private repo: Repo,
     private h: Household,
-    now: Date,
+    private now: Date,
   ) {
     this.local = localNow(now, h.settings.timezone);
   }
@@ -137,12 +139,16 @@ export class DinnerService {
   async today(): Promise<TodayView> {
     const { plan, data } = await this.ensureToday();
     const date = this.local.date;
-    const [votes, grocery, ratings, history] = await Promise.all([
+    const [votes, grocery, ratings, history, cooked, photos] = await Promise.all([
       this.repo.votes(this.h.id, date),
       this.repo.grocery(this.h.id, date),
       this.repo.ratings(this.h.id, date),
       this.history(data, date),
+      this.repo.cookedSince(this.h.id, "0000-00-00"),
+      this.repo.photoMeta(this.h.id, date, date),
     ]);
+    const lastHad = new Map<string, string>();
+    for (const c of cooked) if (c.date < date && c.date > (lastHad.get(c.recipeId) ?? "")) lastHad.set(c.recipeId, c.date);
     const phase = plan?.status === "off" ? "off" : plan?.status === "locked" ? "locked" : "voting";
     const chosen = plan?.chosenId ? data.recipes.get(plan.chosenId) : undefined;
     return {
@@ -152,7 +158,11 @@ export class DinnerService {
       options: (plan?.optionIds ?? [])
         .map((id) => data.recipes.get(id))
         .filter((r): r is Recipe => !!r)
-        .map((r) => ({ recipe: summarize(r), votes: votes.filter((v) => v.recipeId === r.id).map((v) => v.memberId) })),
+        .map((r) => ({
+          recipe: summarize(r),
+          votes: votes.filter((v) => v.recipeId === r.id).map((v) => v.memberId),
+          lastHad: lastHad.get(r.id) ?? null,
+        })),
       canAskOthers: plan?.status === "open" && plan.otherRounds < 2,
       chosen: chosen ? summarize(chosen) : null,
       lockReason: plan?.lockReason ?? null,
@@ -160,23 +170,88 @@ export class DinnerService {
       grocery,
       ratings,
       history,
+      photo: this.photoInfo(date, photos.get(date)),
     };
   }
 
   /** What the family ate on the last 7 finished days. */
   private async history(data: Loaded, today: string): Promise<HistoryDay[]> {
     const plans = await this.repo.pastPlans(this.h.id, today, 7);
-    return Promise.all(
-      plans.map(async (p) => {
-        const recipe = p.status === "locked" && p.chosenId ? data.recipes.get(p.chosenId) : undefined;
-        return {
-          date: p.date,
-          dish: recipe ? summarize(recipe) : null,
-          offReason: p.status === "off" ? (p.offReason ?? "Night off") : null,
-          ratings: await this.repo.ratings(this.h.id, p.date),
-        };
-      }),
-    );
+    return this.toDays(data, plans);
+  }
+
+  private async toDays(data: Loaded, plans: Plan[]): Promise<HistoryDay[]> {
+    if (plans.length === 0) return [];
+    const dates = plans.map((p) => p.date).sort();
+    const [from, to] = [dates[0], dates[dates.length - 1]];
+    const [ratings, photos] = await Promise.all([
+      this.repo.ratingsBetween(this.h.id, from, to),
+      this.repo.photoMeta(this.h.id, from, to),
+    ]);
+    return plans.map((p) => {
+      const recipe = p.status === "locked" && p.chosenId ? data.recipes.get(p.chosenId) : undefined;
+      return {
+        date: p.date,
+        dish: recipe ? summarize(recipe) : null,
+        offReason: p.status === "off" ? (p.offReason ?? "Night off") : null,
+        ratings: ratings.get(p.date) ?? [],
+        photo: this.photoInfo(p.date, photos.get(p.date)),
+      };
+    });
+  }
+
+  private photoInfo(date: string, meta?: { memberId: string; version: number }): PhotoInfo | null {
+    if (!meta) return null;
+    return { url: `/api/h/${encodeURIComponent(this.h.token)}/photo/${date}?v=${meta.version}`, by: meta.memberId };
+  }
+
+  /** One month of dinners (YYYY-MM) for the diary page. */
+  async diary(month: unknown): Promise<DiaryView> {
+    const m = typeof month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : this.local.date.slice(0, 7);
+    const data = (await this.ensureToday()).data;
+    const plans = await this.repo.plansBetween(this.h.id, `${m}-01`, `${m}-31`);
+    return {
+      month: m,
+      today: this.local.date,
+      days: await this.toDays(data, plans),
+      members: data.members.map((x) => ({ id: x.id, name: x.name })),
+    };
+  }
+
+  // ---- Family photos ----
+
+  /** Only tonight's or last night's dinner can get a photo, and only once dinner was decided. */
+  private async photoDay(date: unknown): Promise<{ date: string; data: Loaded }> {
+    const { data } = await this.ensureToday();
+    const yesterday = addDays(this.local.date, -1);
+    if (typeof date !== "string" || (date !== this.local.date && date !== yesterday)) {
+      throw new HttpError(400, "Photos are for tonight's or last night's dinner");
+    }
+    const plan = await this.repo.plan(this.h.id, date);
+    if (!plan || plan.status !== "locked" || !plan.chosenId) throw new HttpError(409, "Decide dinner before adding a photo");
+    return { date, data };
+  }
+
+  async addPhoto(memberId: unknown, date: unknown, mime: string, bytes: Uint8Array): Promise<void> {
+    const { date: d, data } = await this.photoDay(date);
+    const m = this.requireMember(data, memberId);
+    if (bytes.length === 0) throw new HttpError(400, "The photo is empty");
+    if (bytes.length > MAX_PHOTO_BYTES) throw new HttpError(400, "The photo is too big (400 KB at most)");
+    const kind = imageKind(bytes);
+    if (!kind || kind !== mime) throw new HttpError(400, "Photos must be JPEG, PNG or WebP");
+    await this.repo.savePhoto(this.h.id, d, m.id, kind, bytes, this.now.getTime());
+  }
+
+  async removePhoto(memberId: unknown, date: unknown): Promise<void> {
+    const { date: d, data } = await this.photoDay(date);
+    this.requireMember(data, memberId);
+    if (!(await this.repo.deletePhoto(this.h.id, d))) throw new HttpError(404, "There's no photo for that day");
+  }
+
+  async photo(date: string): Promise<{ mime: string; data: Uint8Array }> {
+    const p = await this.repo.photo(this.h.id, date);
+    if (!p) throw new HttpError(404, "No photo");
+    return p;
   }
 
   private async openPlan(): Promise<{ plan: Plan; data: Loaded }> {
@@ -379,4 +454,15 @@ export class DinnerService {
     }
     return { date: t.date, phase: t.phase, title, lines, url: pageUrl };
   }
+}
+
+const MAX_PHOTO_BYTES = 400_000;
+
+/** Recognises JPEG, PNG and WebP by their first bytes, so a wrong file type is refused. */
+function imageKind(b: Uint8Array): string | null {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.slice(i, i + n));
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") return "image/webp";
+  return null;
 }

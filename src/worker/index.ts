@@ -107,6 +107,23 @@ family.post("/undecide", async (c) => {
   await c.var.service.undecide(b.memberId);
   return ok(c);
 });
+family.get("/diary", async (c) => c.json(await c.var.service.diary(c.req.query("month"))));
+family.get("/photo/:date", async (c) => {
+  const p = await c.var.service.photo(c.req.param("date"));
+  // The URL carries a version, so phones can keep the photo for good.
+  return new Response(p.data, { headers: { "content-type": p.mime, "cache-control": "private, max-age=31536000, immutable" } });
+});
+family.put("/photo/:date", async (c) => {
+  const declared = Number(c.req.header("content-length") ?? 0);
+  if (declared > 400_000) throw new HttpError(400, "The photo is too big (400 KB at most)");
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  await c.var.service.addPhoto(c.req.query("memberId"), c.req.param("date"), c.req.header("content-type") ?? "", bytes);
+  return ok(c);
+});
+family.delete("/photo/:date", async (c) => {
+  await c.var.service.removePhoto(c.req.query("memberId"), c.req.param("date"));
+  return ok(c);
+});
 family.post("/rate", async (c) => {
   const b = await body(c);
   await c.var.service.rate(b.memberId, b.score, b.date);

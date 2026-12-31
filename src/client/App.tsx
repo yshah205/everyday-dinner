@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { api, debugNow, type Api } from "./api";
+import { Diary } from "./pages/Diary";
 import { Family } from "./pages/Family";
 import { Groceries } from "./pages/Groceries";
 import { RecipePage } from "./pages/Recipe";
@@ -83,6 +84,9 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
   } else if (sub.startsWith("/recipe/")) {
     page = <RecipePage id={decodeURIComponent(sub.slice("/recipe/".length))} />;
     tab = "recipes";
+  } else if (sub === "/diary") {
+    page = <Diary />;
+    tab = "diary";
   } else if (sub === "/family") {
     page = <Family onSaved={members.refresh} />;
     tab = "family";
@@ -101,6 +105,7 @@ function FamilyApp({ token, sub }: { token: string; sub: string }) {
       )}
       <nav className="tabs" aria-label="Sections">
         <Tab id="tonight" label="Home" to={base} current={tab} icon="🏠" />
+        <Tab id="diary" label="Diary" to={`${base}/diary`} current={tab} icon="📔" />
         <Tab id="groceries" label="Groceries" to={`${base}/groceries`} current={tab} icon="🛒" />
         <Tab id="recipes" label="Recipes" to={`${base}/recipes`} current={tab} icon="📖" />
         <Tab id="family" label="Family" to={`${base}/family`} current={tab} icon="👪" />

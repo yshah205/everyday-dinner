@@ -100,6 +100,15 @@ export interface OptionView {
   recipe: RecipeSummary;
   /** Member ids that voted for this option. */
   votes: string[];
+  /** The last day the family had this dish (YYYY-MM-DD), or null if never. */
+  lastHad: string | null;
+}
+
+/** A family photo of one day's dinner. */
+export interface PhotoInfo {
+  url: string;
+  /** Who took it. */
+  by: string;
 }
 
 export interface GroceryItemView {
@@ -122,6 +131,8 @@ export interface TodayView {
   ratings: { memberId: string; score: RatingScore }[];
   /** The last few finished days, newest first. */
   history: HistoryDay[];
+  /** Tonight's family photo, once someone takes one. */
+  photo: PhotoInfo | null;
 }
 
 export interface HistoryDay {
@@ -130,6 +141,17 @@ export interface HistoryDay {
   dish: RecipeSummary | null;
   offReason: string | null;
   ratings: { memberId: string; score: RatingScore }[];
+  photo: PhotoInfo | null;
+}
+
+/** One month of dinners for the diary page. */
+export interface DiaryView {
+  month: string;
+  /** Today in the family's timezone (YYYY-MM-DD). */
+  today: string;
+  /** Days with a decided dinner or a night off, oldest first. Includes today once decided. */
+  days: HistoryDay[];
+  members: Pick<Member, "id" | "name">[];
 }
 
 export interface WidgetView {

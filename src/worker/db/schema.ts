@@ -66,9 +66,19 @@ const STATEMENTS = [
     score TEXT NOT NULL,
     PRIMARY KEY (household_id, date, member_id)
   )`,
+  // One family photo per dinner, shrunk on the phone first (the server refuses anything over 400 KB).
+  `CREATE TABLE IF NOT EXISTS photos (
+    household_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (household_id, date)
+  )`,
 ];
 
-export const TABLES = ["households", "members", "recipes", "pantry", "plans", "votes", "grocery", "ratings"];
+export const TABLES = ["households", "members", "recipes", "pantry", "plans", "votes", "grocery", "ratings", "photos"];
 
 /** Creates any missing tables. Cheap (IF NOT EXISTS), so it simply runs on every API request. */
 export async function ensureSchema(db: D1Database): Promise<void> {

@@ -283,6 +283,62 @@ export class Repo {
       .bind(householdId, date, memberId, score)
       .run();
   }
+
+  // ---- Family photos ----
+
+  /** Which of these days have a photo: date -> who took it and when (used to bust caches). */
+  async photoMeta(householdId: string, from: string, to: string): Promise<Map<string, { memberId: string; version: number }>> {
+    const { results } = await this.db
+      .prepare("SELECT date, member_id, created_at FROM photos WHERE household_id = ? AND date >= ? AND date <= ?")
+      .bind(householdId, from, to)
+      .all<{ date: string; member_id: string; created_at: number }>();
+    return new Map(results.map((r) => [r.date, { memberId: r.member_id, version: r.created_at }]));
+  }
+
+  async photo(householdId: string, date: string): Promise<{ mime: string; data: Uint8Array } | null> {
+    const row = await this.db
+      .prepare("SELECT mime, data FROM photos WHERE household_id = ? AND date = ?")
+      .bind(householdId, date)
+      .first<{ mime: string; data: ArrayBuffer | number[] }>();
+    if (!row) return null;
+    return { mime: row.mime, data: row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : Uint8Array.from(row.data) };
+  }
+
+  /** Saves a day's photo, replacing any earlier one. */
+  async savePhoto(householdId: string, date: string, memberId: string, mime: string, data: Uint8Array, now: number): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT INTO photos (household_id, date, member_id, mime, data, created_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (household_id, date) DO UPDATE SET member_id = excluded.member_id, mime = excluded.mime,
+           data = excluded.data, created_at = excluded.created_at`,
+      )
+      .bind(householdId, date, memberId, mime, data, now)
+      .run();
+  }
+
+  async deletePhoto(householdId: string, date: string): Promise<boolean> {
+    const r = await this.db.prepare("DELETE FROM photos WHERE household_id = ? AND date = ?").bind(householdId, date).run();
+    return (r.meta.changes ?? 0) > 0;
+  }
+
+  async ratingsBetween(householdId: string, from: string, to: string): Promise<Map<string, { memberId: string; score: RatingScore }[]>> {
+    const { results } = await this.db
+      .prepare("SELECT date, member_id, score FROM ratings WHERE household_id = ? AND date >= ? AND date <= ?")
+      .bind(householdId, from, to)
+      .all<{ date: string; member_id: string; score: RatingScore }>();
+    const out = new Map<string, { memberId: string; score: RatingScore }[]>();
+    for (const r of results) out.set(r.date, [...(out.get(r.date) ?? []), { memberId: r.member_id, score: r.score }]);
+    return out;
+  }
+
+  /** Finished days (decided or a night off) between two dates, oldest first. */
+  async plansBetween(householdId: string, from: string, to: string): Promise<Plan[]> {
+    const { results } = await this.db
+      .prepare("SELECT * FROM plans WHERE household_id = ? AND date >= ? AND date <= ? AND status IN ('locked', 'off') ORDER BY date")
+      .bind(householdId, from, to)
+      .all<Record<string, string | number | null>>();
+    return results.map(toPlan);
+  }
 }
 
 function toPlan(row: Record<string, string | number | null>): Plan {

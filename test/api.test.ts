@@ -303,3 +303,109 @@ describe("bad requests", () => {
     expect(locked.url).toBe("http://local/h/dev-family");
   });
 });
+
+// ---- Family photos and the diary ----
+
+const JPEG = (size = 2000) => {
+  const b = new Uint8Array(size);
+  b.set([0xff, 0xd8, 0xff, 0xe0]);
+  return b;
+};
+async function putPhoto(date: string, now: string, bytes: Uint8Array, mime = "image/jpeg", memberId = "m1") {
+  const res = await exports.default.fetch(
+    new Request(`${BASE}/photo/${date}?memberId=${memberId}`, {
+      method: "PUT",
+      headers: { "content-type": mime, "x-debug-now": now },
+      body: bytes,
+    }),
+  );
+  return res.status;
+}
+const getPhoto = (date: string, now: string) =>
+  exports.default.fetch(new Request(`${BASE}/photo/${date}`, { headers: { "x-debug-now": now } }));
+
+describe("family photos", () => {
+  it("takes a photo of tonight's dinner once decided, and shows it to everyone", async () => {
+    await today(MON_MORNING);
+    expect(await putPhoto("2027-01-11", MON_MORNING, JPEG())).toBe(409); // not decided yet
+    await decide();
+    expect(await putPhoto("2027-01-11", MON_EVENING, JPEG(), "image/jpeg", "m3")).toBe(200);
+    const view = await today(MON_EVENING);
+    expect(view.photo).toMatchObject({ by: "m3", url: expect.stringContaining("/photo/2027-01-11?v=") });
+    const res = await getPhoto("2027-01-11", MON_EVENING);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect((await res.arrayBuffer()).byteLength).toBe(2000);
+    // Next morning it shows on yesterday's day.
+    expect((await today(TUE_MORNING)).history[0].photo).toMatchObject({ by: "m3" });
+  });
+
+  it("replaces the photo, lets it be removed, and accepts last night's but not older", async () => {
+    await today(MON_MORNING);
+    await decide();
+    expect(await putPhoto("2027-01-11", MON_EVENING, JPEG(1000))).toBe(200);
+    const first = (await today(MON_EVENING)).photo!.url;
+    expect(await putPhoto("2027-01-11", TUE_MORNING, JPEG(3000), "image/jpeg", "m2")).toBe(200); // the next morning is fine
+    expect((await (await getPhoto("2027-01-11", TUE_MORNING)).arrayBuffer()).byteLength).toBe(3000);
+    expect((await today(TUE_MORNING)).history[0].photo).toMatchObject({ by: "m2" });
+    expect((await today(TUE_MORNING)).history[0].photo!.url).not.toBe(first);
+    expect((await call("/photo/2027-01-11?memberId=m1", TUE_MORNING, { method: "DELETE" })).status).toBe(200);
+    expect((await getPhoto("2027-01-11", TUE_MORNING)).status).toBe(404);
+    expect((await call("/photo/2027-01-11?memberId=m1", TUE_MORNING, { method: "DELETE" })).status).toBe(404);
+    expect(await putPhoto("2027-01-11", "2027-01-13T12:30:00Z", JPEG())).toBe(400); // two days later: too old
+  });
+
+  it("refuses empty, too big, mislabelled or non-image files, and unknown members", async () => {
+    await today(MON_MORNING);
+    await decide();
+    expect(await putPhoto("2027-01-11", MON_EVENING, new Uint8Array(0))).toBe(400);
+    expect(await putPhoto("2027-01-11", MON_EVENING, JPEG(400_001))).toBe(400);
+    expect(await putPhoto("2027-01-11", MON_EVENING, JPEG(), "image/png")).toBe(400);
+    expect(await putPhoto("2027-01-11", MON_EVENING, new TextEncoder().encode("<html>hi</html>"), "text/html")).toBe(400);
+    expect(await putPhoto("2027-01-11", MON_EVENING, JPEG(), "image/jpeg", "nobody")).toBe(404);
+    expect(await putPhoto("not-a-date", MON_EVENING, JPEG())).toBe(400);
+    expect((await today(MON_EVENING)).photo).toBeNull();
+  });
+});
+
+describe("the diary", () => {
+  it("shows a month of finished days with photos and ratings, oldest first", async () => {
+    await today(MON_MORNING);
+    const mon = (await decide()).chosen!.id;
+    await putPhoto("2027-01-11", MON_EVENING, JPEG());
+    await call("/rate", MON_EVENING, { body: { memberId: "m1", score: "loved" } });
+    await call("/night-off", TUE_MORNING, { body: { memberId: "m1", off: true, reason: "Eating out" } });
+    const d = (await call("/diary?month=2027-01", "2027-01-13T12:30:00Z")).json;
+    expect(d.month).toBe("2027-01");
+    expect(d.members).toHaveLength(5);
+    expect(d.days.map((x: any) => x.date)).toEqual(["2027-01-11", "2027-01-12"]);
+    expect(d.days[0]).toMatchObject({ dish: expect.objectContaining({ id: mon }), photo: expect.objectContaining({ by: "m1" }) });
+    expect(d.days[0].ratings).toEqual([{ memberId: "m1", score: "loved" }]);
+    expect(d.days[1]).toMatchObject({ dish: null, offReason: "Eating out", photo: null });
+    // Another month is empty; a bad month falls back to this month.
+    expect((await call("/diary?month=2026-12", MON_MORNING)).json.days).toEqual([]);
+    expect((await call("/diary?month=nonsense", MON_MORNING)).json.month).toBe("2027-01");
+  });
+
+  it("tells each option when the family last had it", async () => {
+    await today(MON_MORNING);
+    await decide();
+    expect((await today(TUE_MORNING)).options.every((o) => o.lastHad === null)).toBe(true);
+    // Over the next weeks, each option's "last had" must match the diary.
+    let seen = 0;
+    for (let n = 2; n <= 45; n++) {
+      const at = new Date(Date.parse(MON_MORNING) + n * 86_400_000).toISOString();
+      const v = await today(at);
+      const days = [
+        ...(await call("/diary?month=2027-01", at)).json.days,
+        ...(await call("/diary?month=2027-02", at)).json.days,
+      ] as { date: string; dish: { id: string } | null }[];
+      for (const o of v.options) {
+        const last = days.filter((d) => d.dish?.id === o.recipe.id).at(-1)?.date ?? null;
+        expect(o.lastHad).toBe(last);
+        if (last) seen++;
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+});
