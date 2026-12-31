@@ -284,6 +284,34 @@ export class Repo {
       .run();
   }
 
+  // ---- Swipes: a yes or no from each member on each card of the day's deck ----
+
+  async likes(householdId: string, date: string): Promise<{ memberId: string; recipeId: string; yes: boolean }[]> {
+    const { results } = await this.db
+      .prepare("SELECT member_id, recipe_id, yes FROM likes WHERE household_id = ? AND date = ?")
+      .bind(householdId, date)
+      .all<{ member_id: string; recipe_id: string; yes: number }>();
+    return results.map((r) => ({ memberId: r.member_id, recipeId: r.recipe_id, yes: r.yes === 1 }));
+  }
+
+  /** Saves a yes/no, or clears it when `yes` is null (undo). */
+  async setLike(householdId: string, date: string, memberId: string, recipeId: string, yes: boolean | null): Promise<void> {
+    if (yes === null) {
+      await this.db
+        .prepare("DELETE FROM likes WHERE household_id = ? AND date = ? AND member_id = ? AND recipe_id = ?")
+        .bind(householdId, date, memberId, recipeId)
+        .run();
+      return;
+    }
+    await this.db
+      .prepare(
+        `INSERT INTO likes (household_id, date, member_id, recipe_id, yes) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (household_id, date, member_id, recipe_id) DO UPDATE SET yes = excluded.yes`,
+      )
+      .bind(householdId, date, memberId, recipeId, yes ? 1 : 0)
+      .run();
+  }
+
   // ---- Family photos ----
 
   /** Which of these days have a photo: date -> who took it and when (used to bust caches). */

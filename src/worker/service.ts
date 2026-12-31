@@ -93,10 +93,13 @@ export class DinnerService {
     return rankRecipes([...data.recipes.values()], await this.rankContext(data));
   }
 
-  private async lockPlan(plan: Plan, data: Loaded): Promise<Plan> {
-    const votes = await this.repo.votes(this.h.id, plan.date);
+  /** Decides the day: a match if given, else the dish with the most yeses (swipes and votes together). */
+  private async lockPlan(plan: Plan, data: Loaded, match?: string): Promise<Plan> {
+    const [votes, likes] = await Promise.all([this.repo.votes(this.h.id, plan.date), this.repo.likes(this.h.id, plan.date)]);
+    const seen = new Set(votes.map((v) => `${v.memberId}|${v.recipeId}`));
+    const yeses = [...votes, ...likes.filter((l) => l.yes && !seen.has(`${l.memberId}|${l.recipeId}`))];
     const cookIds = new Set(data.members.filter((m) => m.isCook).map((m) => m.id));
-    const result = resolveDinner(plan.optionIds, votes, cookIds);
+    const result = match ? { recipeId: match, reason: MATCH_REASON } : resolveDinner(plan.optionIds, yeses, cookIds);
     const locked: Plan = {
       ...plan,
       status: "locked",
@@ -111,7 +114,7 @@ export class DinnerService {
   }
 
   private async newOptions(data: Loaded): Promise<string[]> {
-    return pickOptions(await this.ranked(data), { count: 3 }).map((r) => r.id);
+    return pickOptions(await this.ranked(data), { count: DECK_SIZE }).map((r) => r.id);
   }
 
   /**
@@ -139,8 +142,9 @@ export class DinnerService {
   async today(): Promise<TodayView> {
     const { plan, data } = await this.ensureToday();
     const date = this.local.date;
-    const [votes, grocery, ratings, history, cooked, photos] = await Promise.all([
+    const [votes, likes, grocery, ratings, history, cooked, photos] = await Promise.all([
       this.repo.votes(this.h.id, date),
+      this.repo.likes(this.h.id, date),
       this.repo.grocery(this.h.id, date),
       this.repo.ratings(this.h.id, date),
       this.history(data, date),
@@ -161,8 +165,14 @@ export class DinnerService {
         .map((r) => ({
           recipe: summarize(r),
           votes: votes.filter((v) => v.recipeId === r.id).map((v) => v.memberId),
+          yes: likes.filter((l) => l.recipeId === r.id && l.yes).map((l) => l.memberId),
+          no: likes.filter((l) => l.recipeId === r.id && !l.yes).map((l) => l.memberId),
           lastHad: lastHad.get(r.id) ?? null,
         })),
+      swipedAll: data.members
+        .filter((m) => (plan?.optionIds ?? []).length > 0 && plan!.optionIds.every((id) => likes.some((l) => l.memberId === m.id && l.recipeId === id)))
+        .map((m) => m.id),
+      matched: plan?.status === "locked" && plan.lockReason === MATCH_REASON,
       canAskOthers: plan?.status === "open" && plan.otherRounds < 2,
       chosen: chosen ? summarize(chosen) : null,
       lockReason: plan?.lockReason ?? null,
@@ -277,6 +287,26 @@ export class DinnerService {
     await this.repo.setVote(this.h.id, plan.date, { memberId: m.id, recipeId });
   }
 
+  /**
+   * A swipe on one card: yes, no, or null to take it back. When everyone has said yes
+   * to the same dish, that's a match and dinner is decided on the spot.
+   */
+  async swipe(memberId: unknown, recipeId: unknown, yes: unknown): Promise<{ matched: boolean }> {
+    const { plan, data } = await this.openPlan();
+    const m = this.requireMember(data, memberId);
+    if (typeof recipeId !== "string" || !plan.optionIds.includes(recipeId)) {
+      throw new HttpError(400, "That dish isn't one of today's options");
+    }
+    if (yes !== true && yes !== false && yes !== null) throw new HttpError(400, "Swipe yes or no");
+    await this.repo.setLike(this.h.id, plan.date, m.id, recipeId, yes);
+    if (!yes) return { matched: false };
+    const likes = await this.repo.likes(this.h.id, plan.date);
+    const all = data.members.every((x) => likes.some((l) => l.memberId === x.id && l.recipeId === recipeId && l.yes));
+    if (!all) return { matched: false };
+    await this.lockPlan(plan, data, recipeId);
+    return { matched: true };
+  }
+
   /** "Show me others" (limited to 2 rounds) or a mood (any number of times). Adds up to 3 options. */
   async moreOptions(memberId: unknown, mood: unknown): Promise<void> {
     const { plan, data } = await this.openPlan();
@@ -315,6 +345,7 @@ export class DinnerService {
       await this.repo.savePlan(this.h.id, { ...plan, optionIds: [...plan.optionIds, recipe.id] });
     }
     await this.repo.setVote(this.h.id, plan.date, { memberId: member.id, recipeId: recipe.id });
+    await this.repo.setLike(this.h.id, plan.date, member.id, recipe.id, true);
   }
 
   async setNightOff(memberId: unknown, off: unknown, reason: unknown): Promise<void> {
@@ -456,6 +487,9 @@ export class DinnerService {
   }
 }
 
+/** How many cards a day starts with. */
+const DECK_SIZE = 8;
+const MATCH_REASON = "It's a match: everyone said yes";
 const MAX_PHOTO_BYTES = 400_000;
 
 /** Recognises JPEG, PNG and WebP by their first bytes, so a wrong file type is refused. */

@@ -77,6 +77,10 @@ family.get("/widget", async (c) => {
   const url = new URL(c.req.url);
   return c.json(await c.var.service.widget(`${url.origin}/h/${c.req.param("token")}`));
 });
+family.post("/swipe", async (c) => {
+  const b = await body(c);
+  return c.json(await c.var.service.swipe(b.memberId, b.recipeId, b.yes ?? null));
+});
 family.post("/vote", async (c) => {
   const b = await body(c);
   await c.var.service.vote(b.memberId, b.recipeId);

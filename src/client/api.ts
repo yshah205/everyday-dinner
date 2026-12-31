@@ -35,6 +35,8 @@ async function upload(token: string, path: string, photo: Blob): Promise<void> {
 
 export const api = (token: string) => ({
   today: () => request<TodayView>(token, "/today"),
+  swipe: (memberId: string, recipeId: string, yes: boolean | null) =>
+    request<{ matched: boolean }>(token, "/swipe", { body: { memberId, recipeId, yes } }),
   vote: (memberId: string, recipeId: string) => request(token, "/vote", { body: { memberId, recipeId } }),
   more: (memberId: string, mood?: Mood) => request(token, "/more", { body: { memberId, mood } }),
   propose: (memberId: string, recipeId: string) => request(token, "/propose", { body: { memberId, recipeId } }),

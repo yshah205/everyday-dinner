@@ -1,12 +1,13 @@
 // The home page: this week's dinners as a strip of photos, last night's rating, one card for
 // tonight (photo tiles to vote on, or the decided dish), and "none of these" behind one button.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MOODS, type HistoryDay, type Mood, type RatingScore, type TodayView } from "../../shared/types";
 import { useApp } from "../App";
 import { DishPhoto } from "../components/DishPhoto";
 import { Faces, toPeople } from "../components/People";
 import { PhotoButton } from "../components/PhotoButton";
+import { SwipeDeck } from "../components/SwipeDeck";
 import { navigate, useLive } from "../state";
 
 const MOOD_LABELS: Record<Mood, string> = { light: "🥗 Light", quick: "⚡ Quick", filling: "🍛 Filling", spicy: "🌶️ Spicy" };
@@ -25,8 +26,16 @@ export function Tonight() {
 function Home({ t, refresh }: Props) {
   const [picked, setPicked] = useState<string | null>(null);
   const day = picked ? t.history.find((h) => h.date === picked) : undefined;
+  // Celebrate when a match happens while this page is open.
+  const wasVoting = useRef(t.phase === "voting");
+  const [celebrate, setCelebrate] = useState(false);
+  useEffect(() => {
+    if (wasVoting.current && t.phase === "locked" && t.matched) setCelebrate(true);
+    wasVoting.current = t.phase === "voting";
+  }, [t.phase, t.matched]);
   return (
     <>
+      {celebrate && t.chosen && <MatchScreen t={t} onClose={() => setCelebrate(false)} />}
       <header className="home-head">
         <h1>{weekday(t.date)}</h1>
         <span className="muted">{shortDate(t.date)}</span>
@@ -160,99 +169,9 @@ function RateLastNight({ t, refresh }: Props) {
 // ---- Tonight's card ----
 
 function TonightCard({ t, refresh }: Props) {
-  if (t.phase === "voting") return <Voting t={t} refresh={refresh} />;
+  if (t.phase === "voting") return <SwipeDeck t={t} refresh={refresh} lastHadText={lastHadText} />;
   if (t.phase === "off") return <Off t={t} refresh={refresh} />;
   return <Decided t={t} refresh={refresh} />;
-}
-
-function Voting({ t, refresh }: Props) {
-  const { api, me, run, base } = useApp();
-  // The vote shows the moment you tap; the server catches up a moment later.
-  const [pending, setPending] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const people = toPeople(t.members);
-  const serverVote = t.options.find((o) => o.votes.includes(me))?.recipe.id;
-  const myVote = pending ?? serverVote;
-  const votersOf = (id: string) => {
-    const ids = new Set(t.options.find((o) => o.recipe.id === id)?.votes.filter((v) => v !== me));
-    if (myVote === id) ids.add(me);
-    return people.filter((p) => ids.has(p.id));
-  };
-  const voted = new Set([...t.options.flatMap((o) => o.votes), ...(myVote ? [me] : [])]);
-  const waiting = people.filter((p) => !voted.has(p.id));
-  const enough = voted.size * 2 >= people.length;
-
-  const vote = (id: string) => {
-    setPending(id);
-    run(() => api.vote(me, id), () => refresh().then(() => setPending(null)));
-  };
-  const decide = () => run(() => api.decide(me), refresh);
-
-  return (
-    <section className="tonight">
-      <div className="tonight-head">
-        <h2>Tonight</h2>
-        <span className="muted small">{myVote ? "Tap another to change" : "Tap the one you want"}</span>
-      </div>
-      {t.options.map((o) => {
-        const mine = myVote === o.recipe.id;
-        return (
-          <div key={o.recipe.id} className={`tile ${mine ? "mine" : ""}`}>
-            <button className="tile-hit" onClick={() => vote(o.recipe.id)} aria-pressed={mine} aria-label={`Vote for ${o.recipe.name}`} />
-            <DishPhoto id={o.recipe.id} emoji={o.recipe.emoji} name={o.recipe.name} />
-            <div className="tile-top">
-              <span className="vote-pill">{mine ? "✓ Your vote" : "Vote"}</span>
-              <button className="info-btn" onClick={() => navigate(`${base}/recipe/${o.recipe.id}`)} aria-label={`${o.recipe.name} recipe`}>
-                i
-              </button>
-            </div>
-            <div className="tile-body">
-              <span className="grow">
-                <span className="tile-name">{o.recipe.name}</span>
-                <span className="tile-meta">
-                  {o.recipe.totalMin} min · {o.recipe.difficulty}
-                  {o.lastHad && ` · ${lastHadText(o.lastHad, t.date)}`}
-                </span>
-              </span>
-              <Faces people={votersOf(o.recipe.id)} />
-            </div>
-          </div>
-        );
-      })}
-      <div className="tonight-foot muted">
-        <span>
-          {voted.size} of {people.length} voted
-        </span>
-        {waiting.length > 0 && voted.size > 0 && (
-          <span className="row-tight">
-            waiting on <Faces people={waiting} empty />
-          </span>
-        )}
-      </div>
-      {confirming ? (
-        <div className="confirm">
-          <p className="m0">
-            <strong>{names(waiting)}</strong> {waiting.length === 1 ? "hasn't" : "haven't"} voted yet. Decide anyway?
-          </p>
-          <div className="row">
-            <button className="btn primary grow" onClick={decide}>
-              Decide now
-            </button>
-            <button className="btn grow" onClick={() => setConfirming(false)}>
-              Wait
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          className={`btn wide ${enough ? "primary" : ""}`}
-          onClick={() => (waiting.length > 0 ? setConfirming(true) : decide())}
-        >
-          {waiting.length === 0 ? "Everyone voted · Decide dinner" : "Decide dinner"}
-        </button>
-      )}
-    </section>
-  );
 }
 
 function Decided({ t, refresh }: Props) {
@@ -278,7 +197,7 @@ function Decided({ t, refresh }: Props) {
     <section className="card hero-card">
       <div className="hero-photo">
         <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} photo={t.photo?.url} />
-        <span className="pill light">Tonight 🎉</span>
+        <span className="pill light">{t.matched ? "It's a match 💛" : "Tonight 🎉"}</span>
         {by && <span className="pill light photo-by">📸 {by}</span>}
       </div>
       <div className="hero-body">
@@ -307,6 +226,30 @@ function Decided({ t, refresh }: Props) {
         <div>{change}</div>
       </div>
     </section>
+  );
+}
+
+function MatchScreen({ t, onClose }: { t: TodayView; onClose: () => void }) {
+  const { base } = useApp();
+  const dish = t.chosen!;
+  return (
+    <div className="match" role="dialog" aria-modal="true" aria-label="It's a match">
+      <div className="match-inner">
+        <p className="match-title">It's a match!</p>
+        <p className="match-sub">Everyone said yes to</p>
+        <div className="match-photo">
+          <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} />
+        </div>
+        <p className="hero-name match-name">{dish.name}</p>
+        <Faces people={toPeople(t.members)} size={34} />
+        <button className="btn primary wide" onClick={() => { onClose(); navigate(`${base}/recipe/${dish.id}?cook=1`); }}>
+          👩‍🍳 Start cooking
+        </button>
+        <button className="btn wide ghost light-ghost" onClick={onClose}>
+          Nice!
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -394,11 +337,6 @@ function GroceryCard({ t }: { t: TodayView }) {
 }
 
 // ---- Small helpers ----
-
-function names(people: { name: string }[]): string {
-  const n = people.map((p) => p.name);
-  return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
-}
 
 function ratingSummary(day: HistoryDay): string {
   return (Object.keys(RATING_WORDS) as RatingScore[])

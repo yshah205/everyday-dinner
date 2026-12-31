@@ -50,6 +50,14 @@ const STATEMENTS = [
     recipe_id TEXT NOT NULL,
     PRIMARY KEY (household_id, date, member_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS likes (
+    household_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    recipe_id TEXT NOT NULL,
+    yes INTEGER NOT NULL,
+    PRIMARY KEY (household_id, date, member_id, recipe_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS grocery (
     household_id TEXT NOT NULL,
     date TEXT NOT NULL,
@@ -78,7 +86,7 @@ const STATEMENTS = [
   )`,
 ];
 
-export const TABLES = ["households", "members", "recipes", "pantry", "plans", "votes", "grocery", "ratings", "photos"];
+export const TABLES = ["households", "members", "recipes", "pantry", "plans", "votes", "likes", "grocery", "ratings", "photos"];
 
 /** Creates any missing tables. Cheap (IF NOT EXISTS), so it simply runs on every API request. */
 export async function ensureSchema(db: D1Database): Promise<void> {

@@ -100,6 +100,9 @@ export interface OptionView {
   recipe: RecipeSummary;
   /** Member ids that voted for this option. */
   votes: string[];
+  /** Member ids that swiped yes / no on this card. */
+  yes: string[];
+  no: string[];
   /** The last day the family had this dish (YYYY-MM-DD), or null if never. */
   lastHad: string | null;
 }
@@ -124,6 +127,10 @@ export interface TodayView {
   members: Pick<Member, "id" | "name" | "isCook">[];
   options: OptionView[];
   canAskOthers: boolean;
+  /** Member ids that have swiped every card in today's deck. */
+  swipedAll: string[];
+  /** True when dinner was decided because everyone said yes to it. */
+  matched: boolean;
   chosen: RecipeSummary | null;
   lockReason: string | null;
   offReason: string | null;

@@ -1,0 +1,219 @@
+// Tonight's options as a deck of photo cards. Swipe right (or tap 👍) for yes, left (👎) for no.
+// When everyone says yes to the same dish it's a match and dinner is decided. Once you've been
+// through the deck you see the family's top picks and who is still swiping.
+
+import { useRef, useState, type PointerEvent } from "react";
+import type { OptionView, TodayView } from "../../shared/types";
+import { useApp } from "../App";
+import { navigate } from "../state";
+import { DishPhoto } from "./DishPhoto";
+import { Faces, toPeople, type Person } from "./People";
+
+const SWIPE_AT = 90; // px of drag that counts as a swipe
+
+type Props = { t: TodayView; refresh: () => Promise<void>; lastHadText: (date: string, today: string) => string };
+
+export function SwipeDeck({ t, refresh, lastHadText }: Props) {
+  const { api, me, run, base } = useApp();
+  const people = toPeople(t.members);
+  // My answers show the moment I swipe; the server catches up a moment later.
+  const [local, setLocal] = useState<Record<string, boolean | null>>({});
+  const [undo, setUndo] = useState<string[]>([]);
+  const [review, setReview] = useState<number | null>(null); // going through the deck again, from this card
+  const [confirming, setConfirming] = useState(false);
+
+  const answer = (o: OptionView): boolean | undefined => {
+    if (o.recipe.id in local) return local[o.recipe.id] ?? undefined;
+    return o.yes.includes(me) ? true : o.no.includes(me) ? false : undefined;
+  };
+  const queue = review !== null ? t.options.slice(review) : t.options.filter((o) => answer(o) === undefined);
+  const card = queue[0];
+  const position = card ? t.options.indexOf(card) + 1 : t.options.length;
+
+  const swipe = (o: OptionView, yes: boolean) => {
+    setLocal((l) => ({ ...l, [o.recipe.id]: yes }));
+    setUndo((u) => [...u, o.recipe.id]);
+    if (review !== null) setReview(review + 1 >= t.options.length ? null : review + 1);
+    run(() => api.swipe(me, o.recipe.id, yes), refresh);
+  };
+  const takeBack = () => {
+    const id = undo[undo.length - 1];
+    if (!id) return;
+    setUndo((u) => u.slice(0, -1));
+    setLocal((l) => ({ ...l, [id]: null }));
+    if (review !== null) setReview(Math.max(0, review - 1));
+    run(() => api.swipe(me, id, null), refresh);
+  };
+
+  const finished = new Set(t.swipedAll);
+  if (!card && !finished.has(me)) finished.add(me); // my last swipe is still on its way
+  const waiting = people.filter((p) => !finished.has(p.id));
+
+  return (
+    <section className="tonight">
+      <div className="tonight-head">
+        <h2>Tonight</h2>
+        <span className="muted small">{card ? `${position} of ${t.options.length}` : "Your picks are in"}</span>
+      </div>
+      {card ? (
+        <>
+          <Card key={card.recipe.id} o={card} people={people} me={me} today={t.date} lastHadText={lastHadText} onSwipe={(yes) => swipe(card, yes)} />
+          <div className="swipe-buttons">
+            <button className="round-btn no" onClick={() => swipe(card, false)} aria-label={`No to ${card.recipe.name}`}>
+              👎
+            </button>
+            <button className="round-btn small" onClick={takeBack} disabled={undo.length === 0} aria-label="Undo last swipe">
+              ↶
+            </button>
+            <button className="round-btn small" onClick={() => navigate(`${base}/recipe/${card.recipe.id}`)} aria-label={`${card.recipe.name} recipe`}>
+              i
+            </button>
+            <button className="round-btn yes" onClick={() => swipe(card, true)} aria-label={`Yes to ${card.recipe.name}`}>
+              👍
+            </button>
+          </div>
+          <p className="muted small center m0">Swipe right for yes, left for no</p>
+        </>
+      ) : (
+        <TopPicks t={t} people={people} />
+      )}
+
+      <div className="tonight-foot muted">
+        <span>
+          {finished.size} of {people.length} have swiped
+        </span>
+        {waiting.length > 0 && finished.size > 0 && (
+          <span className="row-tight">
+            waiting on <Faces people={waiting} empty />
+          </span>
+        )}
+      </div>
+
+      {!card && (
+        <>
+          {confirming ? (
+            <div className="confirm">
+              <p className="m0">
+                <strong>{names(waiting)}</strong> {waiting.length === 1 ? "hasn't" : "haven't"} finished swiping. Decide anyway?
+              </p>
+              <div className="row">
+                <button className="btn primary grow" onClick={() => run(() => api.decide(me), refresh)}>
+                  Decide now
+                </button>
+                <button className="btn grow" onClick={() => setConfirming(false)}>
+                  Wait
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              className={`btn wide ${finished.size * 2 >= people.length ? "primary" : ""}`}
+              onClick={() => (waiting.length > 0 ? setConfirming(true) : run(() => api.decide(me), refresh))}
+            >
+              {waiting.length === 0 ? "Everyone's in · Decide dinner" : "Decide dinner"}
+            </button>
+          )}
+          <button className="link quiet" onClick={() => { setUndo([]); setReview(0); }}>
+            Change my answers
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** One card you can drag. Past SWIPE_AT it flies off and counts as an answer. */
+function Card({ o, people, me, today, lastHadText, onSwipe }: {
+  o: OptionView;
+  people: Person[];
+  me: string;
+  today: string;
+  lastHadText: (date: string, today: string) => string;
+  onSwipe: (yes: boolean) => void;
+}) {
+  const [dx, setDx] = useState(0);
+  const [flying, setFlying] = useState<"left" | "right" | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+
+  const down = (e: PointerEvent) => {
+    start.current = { x: e.clientX, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const move = (e: PointerEvent) => {
+    if (start.current) setDx(e.clientX - start.current.x);
+  };
+  const up = () => {
+    start.current = null;
+    if (Math.abs(dx) < SWIPE_AT) return setDx(0);
+    const yes = dx > 0;
+    setFlying(yes ? "right" : "left");
+    setTimeout(() => onSwipe(yes), 180);
+  };
+
+  const others = people.filter((p) => p.id !== me && o.yes.includes(p.id));
+  const style = flying
+    ? { transform: `translateX(${flying === "right" ? 140 : -140}%) rotate(${flying === "right" ? 18 : -18}deg)`, transition: "transform 0.18s ease-in" }
+    : { transform: `translateX(${dx}px) rotate(${dx / 18}deg)`, transition: start.current ? "none" : "transform 0.2s ease" };
+
+  return (
+    <div className="deck">
+      <div className="swipe-card" style={style} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <DishPhoto id={o.recipe.id} emoji={o.recipe.emoji} name={o.recipe.name} />
+        <span className="stamp yes" style={{ opacity: Math.max(0, Math.min(1, dx / SWIPE_AT)) }}>YES</span>
+        <span className="stamp no" style={{ opacity: Math.max(0, Math.min(1, -dx / SWIPE_AT)) }}>NOPE</span>
+        {others.length > 0 && (
+          <span className="card-likes">
+            <Faces people={others} size={24} /> said yes
+          </span>
+        )}
+        <div className="card-body">
+          <span className="card-name">{o.recipe.name}</span>
+          <span className="tile-meta">
+            {o.recipe.totalMin} min · {o.recipe.difficulty} · {o.recipe.cuisine}
+          </span>
+          {o.lastHad && <span className="tile-meta">{lastHadText(o.lastHad, today)}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TopPicks({ t, people }: { t: TodayView; people: Person[] }) {
+  const { base } = useApp();
+  const ranked = t.options
+    .map((o, i) => ({ o, i, n: new Set([...o.yes, ...o.votes]).size }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || a.i - b.i)
+    .slice(0, 3);
+  if (ranked.length === 0) {
+    return <p className="card muted m0">Nobody has said yes to anything yet. Try "None of these" below for more ideas.</p>;
+  }
+  return (
+    <div className="card top-picks">
+      <p className="small muted m0">Family favourites so far</p>
+      {ranked.map(({ o, n }, i) => (
+        <button key={o.recipe.id} className="pick-row text-left" onClick={() => navigate(`${base}/recipe/${o.recipe.id}`)}>
+          <span className="thumb">
+            <DishPhoto id={o.recipe.id} emoji={o.recipe.emoji} name={o.recipe.name} />
+          </span>
+          <span className="grow">
+            <strong>
+              {i === 0 ? "🥇 " : ""}
+              {o.recipe.name}
+            </strong>
+            <br />
+            <span className="muted small">
+              {n} {n === 1 ? "yes" : "yeses"}
+            </span>
+          </span>
+          <Faces people={people.filter((p) => o.yes.includes(p.id) || o.votes.includes(p.id))} size={24} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function names(people: { name: string }[]): string {
+  const n = people.map((p) => p.name);
+  return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+}

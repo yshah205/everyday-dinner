@@ -48,7 +48,7 @@ describe("the daily flow", () => {
   it("has options at any hour, even very early, and takes votes", async () => {
     const t = await today(MON_EARLY);
     expect(t.phase).toBe("voting");
-    expect(t.options).toHaveLength(3);
+    expect(t.options).toHaveLength(8);
     const v = await call("/vote", MON_EARLY, { body: { memberId: "m1", recipeId: t.options[0].recipe.id } });
     expect(v.status).toBe(200);
   });
@@ -60,11 +60,12 @@ describe("the daily flow", () => {
     expect(t.chosen).toBeNull();
   });
 
-  it("offers 3 varied options that respect everyone's allergies and avoid lists", async () => {
+  it("deals a deck of 8 varied options that respect everyone's allergies and avoid lists", async () => {
     const t = await today(MON_MORNING);
     expect(t.phase).toBe("voting");
-    expect(t.options).toHaveLength(3);
-    expect(new Set(t.options.map((o) => o.recipe.cuisine)).size).toBe(3);
+    expect(t.options).toHaveLength(8);
+    // The first cards are all different cuisines.
+    expect(new Set(t.options.slice(0, 5).map((o) => o.recipe.cuisine)).size).toBe(5);
     for (const o of t.options) {
       const r = recipe(o.recipe.id);
       // The family is vegetarian: no meat, fish or eggs.
@@ -181,9 +182,9 @@ describe("when none of the options fit", () => {
     const first = (await today(MON_MORNING)).options;
     expect((await call("/more", MON_MORNING, { body: { memberId: "m2" } })).status).toBe(200);
     const t = await today(MON_MORNING);
-    expect(t.options).toHaveLength(6);
+    expect(t.options).toHaveLength(11);
     const firstMains = first.map((o) => recipe(o.recipe.id).mainIngredient);
-    for (const o of t.options.slice(3)) expect(firstMains).not.toContain(recipe(o.recipe.id).mainIngredient);
+    for (const o of t.options.slice(8)) expect(firstMains).not.toContain(recipe(o.recipe.id).mainIngredient);
     expect((await call("/more", MON_MORNING, { body: { memberId: "m2" } })).status).toBe(200);
     const third = await call("/more", MON_MORNING, { body: { memberId: "m2" } });
     expect(third.status).toBe(409);
@@ -193,7 +194,7 @@ describe("when none of the options fit", () => {
   it("adds options matching a mood", async () => {
     await today(MON_MORNING);
     expect((await call("/more", MON_MORNING, { body: { memberId: "m2", mood: "light" } })).status).toBe(200);
-    const added = (await today(MON_MORNING)).options.slice(3);
+    const added = (await today(MON_MORNING)).options.slice(8);
     expect(added.length).toBeGreaterThan(0);
     for (const o of added) expect(o.recipe.tags).toContain("light");
   });
@@ -227,7 +228,7 @@ describe("nights off and groceries", () => {
     await call("/night-off", MON_NOON, { body: { memberId: "m1", off: false } });
     t = await today(MON_NOON);
     expect(t.phase).toBe("voting");
-    expect(t.options).toHaveLength(3);
+    expect(t.options).toHaveLength(8);
   });
 
   it("can mark a night off first thing in the morning", async () => {
@@ -407,5 +408,83 @@ describe("the diary", () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+  });
+});
+
+// ---- Swiping ----
+
+const MEMBERS = ["m1", "m2", "m3", "m4", "m5"];
+const swipe = (memberId: string, recipeId: string, yes: boolean | null, now = MON_MORNING) =>
+  call("/swipe", now, { body: { memberId, recipeId, yes } });
+
+describe("swiping", () => {
+  it("records yes and no on each card, can take one back, and tracks who has finished", async () => {
+    const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    expect((await swipe("m1", deck[0], true)).json).toEqual({ matched: false });
+    await swipe("m2", deck[0], false);
+    let t = await today(MON_MORNING);
+    expect(t.options[0]).toMatchObject({ yes: ["m1"], no: ["m2"] });
+    expect(t.swipedAll).toEqual([]);
+    for (const id of deck) await swipe("m3", id, false);
+    expect((await today(MON_MORNING)).swipedAll).toEqual(["m3"]);
+    await swipe("m3", deck[7], null); // undo the last one
+    t = await today(MON_MORNING);
+    expect(t.swipedAll).toEqual([]);
+    expect(t.options[7].no).toEqual([]);
+    await swipe("m1", deck[0], false); // changed their mind
+    expect((await today(MON_MORNING)).options[0].yes).toEqual([]);
+    expect(t.phase).toBe("voting");
+  });
+
+  it("decides on the spot when everyone says yes to the same dish", async () => {
+    const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    const pick = deck[5];
+    // Everyone but one says yes: no match yet, whoever is missing (the last or the first).
+    for (const m of MEMBERS.slice(0, 4)) expect((await swipe(m, deck[4], true)).json.matched).toBe(false);
+    for (const m of MEMBERS.slice(1)) expect((await swipe(m, pick, true)).json.matched).toBe(false);
+    await swipe("m1", deck[0], true); // a yes elsewhere is not a match
+    expect((await today(MON_MORNING)).phase).toBe("voting");
+    expect((await swipe("m1", pick, true)).json).toEqual({ matched: true });
+    const t = await today(MON_MORNING);
+    expect(t).toMatchObject({ phase: "locked", matched: true, chosen: expect.objectContaining({ id: pick }) });
+    expect(t.grocery.length).toBeGreaterThan(0);
+    expect((await swipe("m1", deck[1], true)).status).toBe(409); // already decided
+  });
+
+  it("without a match, Decide picks the dish with the most yeses, counting votes too", async () => {
+    const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    await swipe("m1", deck[6], true);
+    await swipe("m2", deck[6], true);
+    await swipe("m3", deck[6], true);
+    await swipe("m1", deck[0], true);
+    await call("/vote", MON_MORNING, { body: { memberId: "m4", recipeId: deck[0] } });
+    await swipe("m4", deck[0], true); // a vote and a yes from one person count once
+    let t = await decide();
+    expect(t.chosen!.id).toBe(deck[6]);
+    expect(t.matched).toBe(false);
+    expect(t.lockReason).toBe("Most votes (3)");
+    // "Change dinner" keeps the swipes; one more yes flips it.
+    await call("/undecide", MON_MORNING, { body: { memberId: "m1" } });
+    await swipe("m5", deck[0], true);
+    await swipe("m2", deck[0], true);
+    t = await decide();
+    expect(t.chosen!.id).toBe(deck[0]);
+  });
+
+  it("refuses dishes not in the deck, unknown members and odd answers", async () => {
+    const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    const outside = SEED_RECIPES.find((r) => !deck.includes(r.id))!.id;
+    expect((await swipe("m1", outside, true)).status).toBe(400);
+    expect((await swipe("nobody", deck[0], true)).status).toBe(404);
+    expect((await call("/swipe", MON_MORNING, { body: { memberId: "m1", recipeId: deck[0], yes: "maybe" } })).status).toBe(400);
+  });
+
+  it("a proposed dish joins the deck as a yes from whoever proposed it", async () => {
+    const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
+    const all = (await call("/recipes", MON_MORNING)).json as { recipe: { id: string }; allowed: boolean; never: boolean }[];
+    const extra = all.find((r) => r.allowed && !r.never && !deck.includes(r.recipe.id))!.recipe;
+    expect((await call("/propose", MON_MORNING, { body: { memberId: "m2", recipeId: extra.id } })).status).toBe(200);
+    const card = (await today(MON_MORNING)).options.find((o) => o.recipe.id === extra.id)!;
+    expect(card.yes).toEqual(["m2"]);
   });
 });
