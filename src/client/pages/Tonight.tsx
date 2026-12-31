@@ -1,18 +1,18 @@
-// The home page: today's date, a strip with this week's dinners, one card for tonight,
-// and everything else ("none of these", night off) folded behind one button.
+// The home page: this week's dinners as a strip of photos, last night's rating, one card for
+// tonight (photo tiles to vote on, or the decided dish), and "none of these" behind one button.
 
 import { useState } from "react";
 import { MOODS, type HistoryDay, type Mood, type RatingScore, type TodayView } from "../../shared/types";
 import { useApp } from "../App";
+import { DishPhoto } from "../components/DishPhoto";
+import { Faces, toPeople } from "../components/People";
 import { navigate, useLive } from "../state";
 
-const MOOD_LABELS: Record<Mood, string> = { light: "Light", quick: "Quick", filling: "Filling", spicy: "Spicy" };
+const MOOD_LABELS: Record<Mood, string> = { light: "🥗 Light", quick: "⚡ Quick", filling: "🍛 Filling", spicy: "🌶️ Spicy" };
 const RATING_LABELS: Record<RatingScore, string> = { loved: "❤️ Loved it", fine: "👍 Fine", disliked: "👎 Not great" };
 const RATING_WORDS: Record<RatingScore, string> = { loved: "loved", fine: "fine", disliked: "didn't like" };
-const AVATAR_COLORS = ["#c2410c", "#2563eb", "#15803d", "#9333ea", "#0f766e", "#b45309", "#be185d"];
 
-type Props = { t: TodayView; refresh: () => void };
-type Person = { id: string; name: string; short: string; color: string };
+type Props = { t: TodayView; refresh: () => Promise<void> };
 
 export function Tonight() {
   const { api } = useApp();
@@ -28,9 +28,11 @@ function Home({ t, refresh }: Props) {
     <>
       <header className="home-head">
         <h1>{weekday(t.date)}</h1>
+        <span className="muted">{shortDate(t.date)}</span>
       </header>
       <WeekStrip t={t} picked={picked} onPick={(d) => setPicked(d === picked ? null : d)} />
       {picked && <DayDetail date={picked} day={day} />}
+      <RateLastNight t={t} refresh={refresh} />
       <TonightCard t={t} refresh={refresh} />
       <MoreChoices t={t} refresh={refresh} />
       <GroceryCard t={t} />
@@ -48,18 +50,27 @@ function WeekStrip({ t, picked, onPick }: { t: TodayView; picked: string | null;
         const isToday = date === t.date;
         const isPast = date < t.date;
         const h = history.get(date);
-        const mark = isToday ? todayMark(t) : h ? dayMark(h) : "";
         const label = new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" });
-        const cls = ["day", isToday && "today", !isPast && !isToday && "future", picked === date && "picked"].filter(Boolean).join(" ");
+        const cls = [
+          "day",
+          isToday && "today",
+          !isPast && !isToday && "future",
+          isPast && !h && "empty-past",
+          picked === date && "picked",
+        ]
+          .filter(Boolean)
+          .join(" ");
         return (
           <button
             key={date}
             className={cls}
-            disabled={!isPast}
+            disabled={!isPast || !h}
             onClick={() => onPick(date)}
             aria-label={`${label}: ${h ? (h.dish?.name ?? h.offReason) : isToday ? "today" : "nothing recorded"}`}
           >
-            <span className="dot" aria-hidden="true">{mark}</span>
+            <span className="dot" aria-hidden="true">
+              {isToday ? <TodayMark t={t} /> : h ? <DayMark h={h} /> : isPast ? "·" : ""}
+            </span>
             {label}
           </button>
         );
@@ -68,23 +79,78 @@ function WeekStrip({ t, picked, onPick }: { t: TodayView; picked: string | null;
   );
 }
 
+function TodayMark({ t }: { t: TodayView }) {
+  if (t.phase === "off") return <>{offMark(t.offReason)}</>;
+  if (t.chosen) return <DishPhoto id={t.chosen.id} emoji={t.chosen.emoji} name={t.chosen.name} />;
+  return <>?</>;
+}
+
+function DayMark({ h }: { h: HistoryDay }) {
+  if (h.dish) return <DishPhoto id={h.dish.id} emoji={h.dish.emoji} name={h.dish.name} />;
+  return <>{offMark(h.offReason)}</>;
+}
+
 function DayDetail({ date, day }: { date: string; day?: HistoryDay }) {
   const { base } = useApp();
+  if (!day) return null;
   const when = new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+  if (!day.dish) {
+    return (
+      <div className="card day-detail">
+        <span className="chosen-emoji" aria-hidden="true">{offMark(day.offReason)}</span>
+        <div>
+          <span className="muted small">{when}</span>
+          <p className="m0">
+            <strong>{day.offReason}</strong>
+          </p>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="card day-detail">
-      <span className="muted small">{when}</span>
-      {!day && <p className="m0">Nothing recorded.</p>}
-      {day?.dish && (
-        <button className="row-link m0" onClick={() => navigate(`${base}/recipe/${day.dish!.id}`)}>
-          <span>
-            {day.dish.emoji} <strong>{day.dish.name}</strong>
-            {day.ratings.length > 0 && <span className="muted small"> · {ratingSummary(day)}</span>}
-          </span>
-          <span aria-hidden="true">›</span>
-        </button>
-      )}
-      {day && !day.dish && <p className="m0">{offMark(day.offReason)} {day.offReason}</p>}
+    <button className="card day-detail text-left" onClick={() => navigate(`${base}/recipe/${day.dish!.id}`)}>
+      <span className="thumb">
+        <DishPhoto id={day.dish.id} emoji={day.dish.emoji} name={day.dish.name} />
+      </span>
+      <span className="grow">
+        <span className="muted small">{when}</span>
+        <br />
+        <strong>{day.dish.name}</strong>
+        <br />
+        <span className="muted small">{day.ratings.length > 0 ? ratingSummary(day) : "No ratings"}</span>
+      </span>
+      <span aria-hidden="true">›</span>
+    </button>
+  );
+}
+
+// ---- Rating, the morning after ----
+
+function RateLastNight({ t, refresh }: Props) {
+  const { api, me, run } = useApp();
+  const last = t.history[0];
+  if (!last?.dish || last.date !== addDays(t.date, -1)) return null;
+  if (last.ratings.some((r) => r.memberId === me)) return null;
+  const dish = last.dish;
+  return (
+    <div className="card rating" style={{ marginBottom: 14 }}>
+      <div className="rate-card m0">
+        <span className="thumb">
+          <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} />
+        </span>
+        <p className="m0">
+          <strong>How was last night's {dish.name.toLowerCase()}?</strong>
+          <br />
+          <span className="muted small">Helps pick better dinners</span>
+        </p>
+      </div>
+      <div className="row">
+        {(Object.keys(RATING_LABELS) as RatingScore[]).map((s) => (
+          <button key={s} className="btn" onClick={() => run(() => api.rate(me, s, last.date), refresh)}>
+            {RATING_LABELS[s]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -99,118 +165,137 @@ function TonightCard({ t, refresh }: Props) {
 
 function Voting({ t, refresh }: Props) {
   const { api, me, run, base } = useApp();
-  const people = useMemoPeople(t);
-  const myVote = t.options.find((o) => o.votes.includes(me))?.recipe.id;
-  const voted = new Set(t.options.flatMap((o) => o.votes));
+  // The vote shows the moment you tap; the server catches up a moment later.
+  const [pending, setPending] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const people = toPeople(t.members);
+  const serverVote = t.options.find((o) => o.votes.includes(me))?.recipe.id;
+  const myVote = pending ?? serverVote;
+  const votersOf = (id: string) => {
+    const ids = new Set(t.options.find((o) => o.recipe.id === id)?.votes.filter((v) => v !== me));
+    if (myVote === id) ids.add(me);
+    return people.filter((p) => ids.has(p.id));
+  };
+  const voted = new Set([...t.options.flatMap((o) => o.votes), ...(myVote ? [me] : [])]);
   const waiting = people.filter((p) => !voted.has(p.id));
+  const enough = voted.size * 2 >= people.length;
+
+  const vote = (id: string) => {
+    setPending(id);
+    run(() => api.vote(me, id), () => refresh().then(() => setPending(null)));
+  };
+  const decide = () => run(() => api.decide(me), refresh);
+
   return (
-    <div className="card tonight">
+    <section className="tonight">
       <div className="tonight-head">
-        <strong>Tonight</strong>
+        <h2>Tonight</h2>
+        <span className="muted small">{myVote ? "Tap another to change" : "Tap the one you want"}</span>
       </div>
       {t.options.map((o) => {
         const mine = myVote === o.recipe.id;
         return (
-          <div key={o.recipe.id} className={`opt ${mine ? "mine" : ""}`}>
-            <button className="opt-vote" onClick={() => run(() => api.vote(me, o.recipe.id), refresh)} aria-pressed={mine}>
-              <span className="opt-emoji" aria-hidden="true">{o.recipe.emoji}</span>
+          <div key={o.recipe.id} className={`tile ${mine ? "mine" : ""}`}>
+            <button className="tile-hit" onClick={() => vote(o.recipe.id)} aria-pressed={mine} aria-label={`Vote for ${o.recipe.name}`} />
+            <DishPhoto id={o.recipe.id} emoji={o.recipe.emoji} name={o.recipe.name} />
+            <div className="tile-top">
+              <span className="vote-pill">{mine ? "✓ Your vote" : "Vote"}</span>
+              <button className="info-btn" onClick={() => navigate(`${base}/recipe/${o.recipe.id}`)} aria-label={`${o.recipe.name} recipe`}>
+                i
+              </button>
+            </div>
+            <div className="tile-body">
               <span className="grow">
-                <span className="opt-name">
-                  {o.recipe.name}
-                  {mine && <span className="accent"> ✓</span>}
-                </span>
-                <span className="muted small">
+                <span className="tile-name">{o.recipe.name}</span>
+                <span className="tile-meta">
                   {o.recipe.totalMin} min · {o.recipe.difficulty}
                 </span>
               </span>
-              <Avatars people={people.filter((p) => o.votes.includes(p.id))} />
-            </button>
-            <button className="opt-info" onClick={() => navigate(`${base}/recipe/${o.recipe.id}`)} aria-label={`${o.recipe.name} recipe`}>
-              ›
-            </button>
+              <Faces people={votersOf(o.recipe.id)} />
+            </div>
           </div>
         );
       })}
-      <div className="tonight-foot muted small">
+      <div className="tonight-foot muted">
         <span>
-          {voted.size} of {people.length} voted{myVote ? "" : " · tap a dish to vote"}
+          {voted.size} of {people.length} voted
         </span>
         {waiting.length > 0 && voted.size > 0 && (
           <span className="row-tight">
-            waiting on <Avatars people={waiting} empty />
+            waiting on <Faces people={waiting} empty />
           </span>
         )}
       </div>
-      <button className="btn primary wide" onClick={() => run(() => api.decide(me), refresh)}>
-        Decide dinner now
-      </button>
-    </div>
+      {confirming ? (
+        <div className="confirm">
+          <p className="m0">
+            <strong>{names(waiting)}</strong> {waiting.length === 1 ? "hasn't" : "haven't"} voted yet. Decide anyway?
+          </p>
+          <div className="row">
+            <button className="btn primary grow" onClick={decide}>
+              Decide now
+            </button>
+            <button className="btn grow" onClick={() => setConfirming(false)}>
+              Wait
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          className={`btn wide ${enough ? "primary" : ""}`}
+          onClick={() => (waiting.length > 0 ? setConfirming(true) : decide())}
+        >
+          {waiting.length === 0 ? "Everyone voted · Decide dinner" : "Decide dinner"}
+        </button>
+      )}
+    </section>
   );
 }
 
 function Decided({ t, refresh }: Props) {
   const { api, me, run, base } = useApp();
   const change = (
-    <button className="btn wide" onClick={() => run(() => api.undecide(me), refresh)}>
+    <button className="link quiet" onClick={() => run(() => api.undecide(me), refresh)}>
       Change dinner
     </button>
   );
   if (!t.chosen) {
     return (
       <div className="card tonight">
-        <div className="tonight-head">
-          <strong>Tonight</strong>
-        </div>
+        <h2 className="m0">Tonight</h2>
         <p className="big-text m0">No dinner picked</p>
         <p className="muted small m0">{t.lockReason}</p>
         {change}
       </div>
     );
   }
+  const dish = t.chosen;
   return (
-    <div className="card tonight">
-      <div className="tonight-head">
-        <strong>Tonight</strong>
-        <span className="muted small">{t.lockReason}</span>
+    <section className="card hero-card">
+      <div className="hero-photo">
+        <DishPhoto id={dish.id} emoji={dish.emoji} name={dish.name} />
+        <span className="pill light">Tonight 🎉</span>
       </div>
-      <div className="chosen">
-        <span className="chosen-emoji" aria-hidden="true">{t.chosen.emoji}</span>
+      <div className="hero-body">
         <div>
-          <p className="hero-name m0">{t.chosen.name}</p>
+          <p className="hero-name">{dish.name}</p>
           <p className="muted m0">
-            {t.chosen.totalMin} min · {t.chosen.difficulty} · {t.chosen.cuisine}
+            {dish.totalMin} min · {dish.difficulty} · {dish.cuisine}
           </p>
+          {t.lockReason && <p className="muted small m0">{t.lockReason}</p>}
         </div>
-      </div>
-      {t.chosen.advancePrep && <p className="note small">Prep: {t.chosen.advancePrep}</p>}
-      <button className="btn primary wide" onClick={() => navigate(`${base}/recipe/${t.chosen!.id}`)}>
-        View recipe
-      </button>
-      <Rating t={t} refresh={refresh} />
-      {change}
-    </div>
-  );
-}
-
-function Rating({ t, refresh }: Props) {
-  const { api, me, run } = useApp();
-  const mine = t.ratings.find((r) => r.memberId === me)?.score;
-  return (
-    <div className="rating">
-      <p className="m0">
-        <strong>How was dinner?</strong>{" "}
-        <span className="muted small">
-          {t.ratings.length} of {t.members.length} rated
-        </span>
-      </p>
-      <div className="row">
-        {(Object.keys(RATING_LABELS) as RatingScore[]).map((s) => (
-          <button key={s} className={`btn grow small-text ${mine === s ? "primary" : ""}`} aria-pressed={mine === s} onClick={() => run(() => api.rate(me, s), refresh)}>
-            {RATING_LABELS[s]}
+        {dish.advancePrep && <p className="note small">Prep: {dish.advancePrep}</p>}
+        <div className="row">
+          <button className="btn primary grow" onClick={() => navigate(`${base}/recipe/${dish.id}?cook=1`)}>
+            👩‍🍳 Start cooking
           </button>
-        ))}
+          <button className="btn grow" onClick={() => navigate(`${base}/recipe/${dish.id}`)}>
+            Recipe
+          </button>
+        </div>
+        <div>{change}</div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -218,13 +303,11 @@ function Off({ t, refresh }: Props) {
   const { api, me, run } = useApp();
   return (
     <div className="card tonight">
-      <div className="tonight-head">
-        <strong>Tonight</strong>
-      </div>
+      <h2 className="m0">Tonight</h2>
       <div className="chosen">
         <span className="chosen-emoji" aria-hidden="true">{offMark(t.offReason)}</span>
         <div>
-          <p className="hero-name m0">{t.offReason ?? "Night off"}</p>
+          <p className="hero-name">{t.offReason ?? "Night off"}</p>
           <p className="muted m0">No cooking and nothing to buy.</p>
         </div>
       </div>
@@ -243,11 +326,11 @@ function MoreChoices({ t, refresh }: Props) {
   if (t.phase !== "voting") return null;
   const done = () => {
     setOpen(false);
-    refresh();
+    return refresh();
   };
   return (
     <div className="more">
-      <button className="btn wide" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="btn wide ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
         None of these / not cooking
       </button>
       {open && (
@@ -299,29 +382,11 @@ function GroceryCard({ t }: { t: TodayView }) {
   );
 }
 
-// ---- Small pieces ----
+// ---- Small helpers ----
 
-function Avatars({ people, empty }: { people: Person[]; empty?: boolean }) {
-  if (people.length === 0) return null;
-  return (
-    <span className="avatars" aria-label={people.map((p) => p.name).join(", ")}>
-      {people.map((p) => (
-        <span key={p.id} className={`av ${empty ? "empty" : ""}`} style={empty ? undefined : { background: p.color }} title={p.name}>
-          {p.short}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-/** Each person's initial (two letters when two names start alike) and a fixed color. */
-function useMemoPeople(t: TodayView): Person[] {
-  const firsts = t.members.map((m) => m.name.trim().charAt(0).toUpperCase());
-  return t.members.map((m, i) => {
-    const clash = firsts.filter((f) => f === firsts[i]).length > 1;
-    const short = clash ? m.name.trim().slice(0, 2) : firsts[i];
-    return { id: m.id, name: m.name, short: short || "?", color: AVATAR_COLORS[i % AVATAR_COLORS.length] };
-  });
+function names(people: { name: string }[]): string {
+  const n = people.map((p) => p.name);
+  return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 }
 
 function ratingSummary(day: HistoryDay): string {
@@ -332,19 +397,14 @@ function ratingSummary(day: HistoryDay): string {
     .join(" · ");
 }
 
-function todayMark(t: TodayView): string {
-  if (t.phase === "off") return offMark(t.offReason);
-  return t.chosen?.emoji ?? "?";
-}
-
-function dayMark(h: HistoryDay): string {
-  return h.dish ? h.dish.emoji : offMark(h.offReason);
-}
-
 function offMark(reason: string | null): string {
   if (reason === "Eating out") return "🍴";
   if (reason === "Leftovers") return "🫙";
   return "🌙";
+}
+
+function addDays(date: string, n: number): string {
+  return new Date(new Date(`${date}T12:00:00Z`).getTime() + n * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Monday to Sunday of the week that contains `date` (YYYY-MM-DD). */
@@ -356,4 +416,8 @@ function weekDates(date: string): string[] {
 
 function weekday(date: string): string {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
+}
+
+function shortDate(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }

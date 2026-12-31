@@ -1,4 +1,5 @@
 import { useApp } from "../App";
+import { DishPhoto } from "../components/DishPhoto";
 import { useLive } from "../state";
 
 export function Groceries() {
@@ -11,8 +12,9 @@ export function Groceries() {
       <>
         <h1>Groceries</h1>
         <div className="card center">
-          <p className="big-text">List comes once dinner is decided</p>
-          <p className="muted">Once dinner is decided, only what's missing shows here.</p>
+          <p className="big-text" style={{ fontSize: 40 }}>🛒</p>
+          <p className="big-text">Comes once dinner is decided</p>
+          <p className="muted m0">Only what's missing will show here.</p>
         </div>
       </>
     );
@@ -33,13 +35,21 @@ export function Groceries() {
   return (
     <>
       <h1>Groceries</h1>
-      <p className="muted">
-        {data.chosen ? `For ${data.chosen.name}` : "Tonight"} ·{" "}
-        {data.grocery.length === 0 ? "nothing to buy" : left === 0 ? "all bought" : `${left} to buy`}
-      </p>
+      <div className="grocery-hero">
+        {data.chosen && (
+          <span className="thumb">
+            <DishPhoto id={data.chosen.id} emoji={data.chosen.emoji} name={data.chosen.name} />
+          </span>
+        )}
+        <p className="m0">
+          <strong>{data.chosen ? `For ${data.chosen.name}` : "Tonight"}</strong>
+          <br />
+          <span className="muted">{data.grocery.length === 0 ? "Nothing to buy" : left === 0 ? "All bought ✓" : `${left} to buy`}</span>
+        </p>
+      </div>
       {data.grocery.length === 0 ? (
         <div className="card center">
-          <p className="big-text">You have everything</p>
+          <p className="big-text">You have everything 🎉</p>
         </div>
       ) : (
         <ul className="list card">

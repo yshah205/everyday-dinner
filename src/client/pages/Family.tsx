@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { ALLERGENS, CONTAINS, DIETS, type Member } from "../../shared/types";
 import { useApp } from "../App";
+import { Face, toPeople } from "../components/People";
 import { useLive } from "../state";
 
 const DIET_LABELS: Record<Member["diet"], string> = {
   none: "No restrictions",
-  vegetarian: "Vegetarian (no egg)",
+  vegetarian: "Vegetarian",
   eggetarian: "Vegetarian + egg",
   vegan: "Vegan",
   pescatarian: "Pescatarian",
@@ -17,6 +18,7 @@ export function Family({ onSaved }: { onSaved: () => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   if (!data) return <p className="muted">{error ?? "Loading…"}</p>;
   const meName = data.find((m) => m.id === me)?.name;
+  const people = toPeople(data);
 
   return (
     <>
@@ -41,10 +43,16 @@ export function Family({ onSaved }: { onSaved: () => void }) {
             />
           ) : (
             <button key={m.id} className="card text-left member" onClick={() => setEditing(m.id)}>
-              <span className="option-name small-name">
-                {m.name} {m.isCook && <span className="pill">Cook</span>}
+              <Face person={people.find((p) => p.id === m.id)!} size={46} />
+              <span className="member-text grow">
+                <span className="member-name">
+                  {m.name} {m.id === me && <span className="pill green">You</span>} {m.isCook && <span className="pill">Cook</span>}
+                </span>
+                <span className="muted small">{describe(m)}</span>
               </span>
-              <span className="muted small">{describe(m)}</span>
+              <span className="muted" aria-hidden="true">
+                Edit ›
+              </span>
             </button>
           ),
         )}

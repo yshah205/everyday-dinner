@@ -1,18 +1,31 @@
+// All dishes as a photo grid, with filter chips (moods and cuisines) and a search box.
+
 import { useState } from "react";
+import { MOODS, type Mood } from "../../shared/types";
 import { useApp } from "../App";
+import { DishPhoto } from "../components/DishPhoto";
 import { navigate, useLive } from "../state";
 
+const MOOD_LABELS: Record<Mood, string> = { quick: "⚡ Quick", light: "🥗 Light", filling: "🍛 Filling", spicy: "🌶️ Spicy" };
+
 export function Recipes() {
-  const { api, me, run, base } = useApp();
+  const { api, base } = useApp();
   const recipes = useLive(api.recipes, 60000);
-  const today = useLive(api.today, 15000);
   const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<string | null>(null);
   if (!recipes.data) return <p className="muted">{recipes.error ?? "Loading…"}</p>;
 
-  const voting = today.data?.phase === "voting";
+  const all = recipes.data.filter((r) => !r.never);
+  const cuisines = [...new Set(all.map((r) => r.recipe.cuisine))].sort();
   const query = q.trim().toLowerCase();
-  const shown = recipes.data.filter(
-    (r) => !r.never && (!query || r.recipe.name.toLowerCase().includes(query) || r.recipe.cuisine.toLowerCase().includes(query)),
+  const shown = all.filter(({ recipe }) => {
+    if (filter && !(recipe.tags as string[]).includes(filter) && recipe.cuisine !== filter) return false;
+    return !query || recipe.name.toLowerCase().includes(query) || recipe.cuisine.toLowerCase().includes(query);
+  });
+  const chip = (value: string | null, label: string) => (
+    <button key={label} className={`chip ${filter === value ? "on" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+      {label}
+    </button>
   );
 
   return (
@@ -21,30 +34,33 @@ export function Recipes() {
       <input
         className="search"
         type="search"
-        placeholder="Search dishes or cuisines"
+        placeholder={`Search ${all.length} dishes`}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         aria-label="Search recipes"
       />
-      {voting && <p className="muted small">Tap "Suggest" to add a dish to tonight's options with your vote.</p>}
-      <ul className="list card">
+      <div className="chips" role="group" aria-label="Filter">
+        {chip(null, "All")}
+        {MOODS.map((m) => chip(m, MOOD_LABELS[m]))}
+        {cuisines.map((c) => chip(c, c))}
+      </div>
+      <div className="grid">
         {shown.map(({ recipe, allowed }) => (
-          <li key={recipe.id} className="recipe-row">
-            <button className="grow text-left" onClick={() => navigate(`${base}/recipe/${recipe.id}`)}>
-              <span className="option-name small-name">{recipe.name}</span>
+          <button key={recipe.id} className={`grid-item ${allowed ? "" : "dim"}`} onClick={() => navigate(`${base}/recipe/${recipe.id}`)}>
+            <span className="pic">
+              <DishPhoto id={recipe.id} emoji={recipe.emoji} name={recipe.name} />
+            </span>
+            <span className="txt">
+              <span className="name">{recipe.name}</span>
               <span className="muted small">
-                {recipe.cuisine} · {recipe.totalMin} min{!allowed && " · doesn't fit everyone"}
+                {recipe.totalMin} min · {recipe.cuisine}
               </span>
-            </button>
-            {voting && allowed && (
-              <button className="btn small-btn" onClick={() => run(() => api.propose(me, recipe.id), () => navigate(base))}>
-                Suggest
-              </button>
-            )}
-          </li>
+              {!allowed && <span className="small accent">Doesn't fit everyone</span>}
+            </span>
+          </button>
         ))}
-        {shown.length === 0 && <li className="muted">No dishes match.</li>}
-      </ul>
+      </div>
+      {shown.length === 0 && <p className="muted">No dishes match.</p>}
     </>
   );
 }
