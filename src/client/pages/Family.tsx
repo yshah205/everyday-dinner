@@ -1,17 +1,14 @@
 import { useState } from "react";
-import { ALLERGENS, CONTAINS, DIETS, type Member } from "../../shared/types";
+import { ALLERGENS, type Contains, type Member } from "../../shared/types";
 import { useApp } from "../App";
 import { Face, toPeople } from "../components/People";
 import { PinPad } from "../components/PinPad";
 import { navigate, useLive } from "../state";
 
-const DIET_LABELS: Record<Member["diet"], string> = {
-  none: "No restrictions",
-  vegetarian: "Vegetarian",
-  eggetarian: "Vegetarian + egg",
-  vegan: "Vegan",
-  pescatarian: "Pescatarian",
-};
+// Everyone is vegetarian, eggs included. These are the only things someone might skip on top of that.
+const SKIPPABLE: Contains[] = ["egg", "dairy"];
+// Fish and shellfish are never in the recipes, so they aren't offered as allergies.
+const ALLERGY_CHOICES = ALLERGENS.filter((a) => a !== "fish" && a !== "shellfish");
 
 export function Family({ onSaved }: { onSaved: () => void }) {
   const { api, me, setMe, base, showTour } = useApp();
@@ -58,7 +55,7 @@ export function Family({ onSaved }: { onSaved: () => void }) {
           ),
         )}
       </div>
-      <p className="muted small">Allergies and diets are never broken by a suggestion. Dislikes just make a dish less likely.</p>
+      <p className="muted small">Dishes with someone's allergies or foods they don't eat are never suggested. Dislikes just make a dish less likely.</p>
       <button className="card row-link text-left" onClick={() => navigate(`${base}/widget`)}>
         <span>
           📱 <strong>Home Screen widget</strong> <span className="muted">· see tonight without opening the app</span>
@@ -127,11 +124,11 @@ function ChangePin() {
 }
 
 function describe(m: Member): string {
-  const parts = [DIET_LABELS[m.diet]];
+  const parts: string[] = [];
   if (m.allergies.length) parts.push(`allergic to ${m.allergies.join(", ")}`);
-  if (m.avoid.length) parts.push(`avoids ${m.avoid.join(", ")}`);
+  if (m.avoid.length) parts.push(`doesn't eat ${m.avoid.join(", ")}`);
   if (m.dislikes.length) parts.push(`dislikes ${m.dislikes.join(", ")}`);
-  return parts.join(" · ");
+  return parts.length ? parts.join(" · ") : "Eats everything vegetarian";
 }
 
 function toggle<T>(list: T[], item: T): T[] {
@@ -161,20 +158,10 @@ function MemberForm({ member, onDone }: { member: Member; onDone: () => void }) 
         Name
         <input value={m.name} onChange={(e) => setM({ ...m, name: e.target.value })} />
       </label>
-      <label>
-        Diet
-        <select value={m.diet} onChange={(e) => setM({ ...m, diet: e.target.value as Member["diet"] })}>
-          {DIETS.map((d) => (
-            <option key={d} value={d}>
-              {DIET_LABELS[d]}
-            </option>
-          ))}
-        </select>
-      </label>
       <fieldset>
         <legend>Allergies</legend>
         <div className="row wrap">
-          {ALLERGENS.map((a) => (
+          {ALLERGY_CHOICES.map((a) => (
             <button
               key={a}
               type="button"
@@ -190,7 +177,7 @@ function MemberForm({ member, onDone }: { member: Member; onDone: () => void }) 
       <fieldset>
         <legend>Doesn't eat</legend>
         <div className="row wrap">
-          {CONTAINS.map((c) => (
+          {SKIPPABLE.map((c) => (
             <button
               key={c}
               type="button"

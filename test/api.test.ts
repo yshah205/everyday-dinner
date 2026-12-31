@@ -52,7 +52,7 @@ describe("the daily flow", () => {
   it("has options at any hour, even very early, and takes votes", async () => {
     const t = await today(MON_EARLY);
     expect(t.phase).toBe("voting");
-    expect(t.options).toHaveLength(8);
+    expect(t.options).toHaveLength(4);
     const v = await call("/vote", MON_EARLY, { body: { memberId: "m1", recipeId: t.options[0].recipe.id } });
     expect(v.status).toBe(200);
   });
@@ -64,15 +64,15 @@ describe("the daily flow", () => {
     expect(t.chosen).toBeNull();
   });
 
-  it("deals a deck of 8 varied options that respect everyone's allergies and avoid lists", async () => {
+  it("deals a deck of 4 varied options that respect everyone's allergies and avoid lists", async () => {
     const t = await today(MON_MORNING);
     expect(t.phase).toBe("voting");
-    expect(t.options).toHaveLength(8);
+    expect(t.options).toHaveLength(4);
     // The first cards are all different cuisines.
-    expect(new Set(t.options.slice(0, 5).map((o) => o.recipe.cuisine)).size).toBe(5);
+    expect(new Set(t.options.map((o) => o.recipe.cuisine)).size).toBe(4);
     for (const o of t.options) {
       const r = recipe(o.recipe.id);
-      // The family is vegetarian and eats eggs: no meat or fish.
+      // Everyone is vegetarian (eggs included): never meat or fish.
       for (const c of ["beef", "pork", "poultry", "lamb", "fish", "shellfish"]) expect(r.contains).not.toContain(c);
     }
     for (const o of t.options) expect(o.recipe.emoji).toMatch(/\S/);
@@ -187,9 +187,9 @@ describe("when none of the options fit", () => {
     const first = (await today(MON_MORNING)).options;
     expect((await call("/more", MON_MORNING, { body: { memberId: "m2" } })).status).toBe(200);
     const t = await today(MON_MORNING);
-    expect(t.options).toHaveLength(11);
+    expect(t.options).toHaveLength(7);
     const firstMains = first.map((o) => recipe(o.recipe.id).mainIngredient);
-    for (const o of t.options.slice(8)) expect(firstMains).not.toContain(recipe(o.recipe.id).mainIngredient);
+    for (const o of t.options.slice(4)) expect(firstMains).not.toContain(recipe(o.recipe.id).mainIngredient);
     expect((await call("/more", MON_MORNING, { body: { memberId: "m2" } })).status).toBe(200);
     const third = await call("/more", MON_MORNING, { body: { memberId: "m2" } });
     expect(third.status).toBe(409);
@@ -199,7 +199,7 @@ describe("when none of the options fit", () => {
   it("adds options matching a mood", async () => {
     await today(MON_MORNING);
     expect((await call("/more", MON_MORNING, { body: { memberId: "m2", mood: "light" } })).status).toBe(200);
-    const added = (await today(MON_MORNING)).options.slice(8);
+    const added = (await today(MON_MORNING)).options.slice(4);
     expect(added.length).toBeGreaterThan(0);
     for (const o of added) expect(o.recipe.tags).toContain("light");
   });
@@ -233,7 +233,7 @@ describe("nights off and groceries", () => {
     await call("/night-off", MON_NOON, { body: { memberId: "m1", off: false } });
     t = await today(MON_NOON);
     expect(t.phase).toBe("voting");
-    expect(t.options).toHaveLength(8);
+    expect(t.options).toHaveLength(4);
   });
 
   it("can mark a night off first thing in the morning", async () => {
@@ -273,8 +273,8 @@ describe("recent dinners", () => {
 });
 
 describe("family profile", () => {
-  it("applies a new diet to the next day's options", async () => {
-    expect((await updateMember("m5", { diet: "vegan" })).status).toBe(200);
+  it("applies a new “doesn't eat” choice to the next day's options", async () => {
+    expect((await updateMember("m5", { avoid: ["dairy"] })).status).toBe(200);
     const options = (await today(TUE_MORNING)).options;
     expect(options.length).toBeGreaterThan(0);
     for (const o of options) expect(recipe(o.recipe.id).contains).not.toContain("dairy");
@@ -305,9 +305,9 @@ describe("bad requests", () => {
     let w = (await call("/widget?member=m2", MON_MORNING)).json;
     expect(w).toMatchObject({ phase: "voting", swiped: 0, family: 5, url: "http://local/h/dev-family", dish: null, missing: [] });
     expect(w.waiting).toHaveLength(5);
-    expect(w.me).toMatchObject({ done: false, cardsLeft: 8 });
+    expect(w.me).toMatchObject({ done: false, cardsLeft: 4 });
     expect(w.leader).toMatchObject({ name: recipe(deck[2]).name, yes: 1 });
-    expect(w.cards).toHaveLength(8);
+    expect(w.cards).toHaveLength(4);
     expect(w.cards[2]).toMatchObject({ name: recipe(deck[2]).name, yes: 1 });
     // The phone's person can be given by name, in any case.
     const name = w.me.name as string;
@@ -434,18 +434,18 @@ describe("the diary", () => {
     expect((await today(TUE_MORNING)).options.every((o) => o.lastHad === null)).toBe(true);
     // Over the next weeks, each option's "last had" must match the diary.
     let seen = 0;
-    for (let n = 2; n <= 45; n++) {
+    // Enough days that dishes come round again (there are about 60 to rotate through).
+    for (let n = 2; n <= 90; n++) {
       const at = new Date(Date.parse(MON_MORNING) + n * 86_400_000).toISOString();
       const v = await today(at);
-      const days = [
-        ...(await call("/diary?month=2027-01", at)).json.days,
-        ...(await call("/diary?month=2027-02", at)).json.days,
-      ] as { date: string; dish: { id: string } | null }[];
+      const days: { date: string; dish: { id: string } | null }[] = [];
+      for (const month of ["2027-01", "2027-02", "2027-03", "2027-04"]) days.push(...(await call(`/diary?month=${month}`, at)).json.days);
       for (const o of v.options) {
         const last = days.filter((d) => d.dish?.id === o.recipe.id).at(-1)?.date ?? null;
         expect(o.lastHad).toBe(last);
         if (last) seen++;
       }
+      await decide(at); // dinner gets decided every day, so the diary fills up
     }
     expect(seen).toBeGreaterThan(0);
   });
@@ -467,10 +467,10 @@ describe("swiping", () => {
     expect(t.swipedAll).toEqual([]);
     for (const id of deck) await swipe("m3", id, false);
     expect((await today(MON_MORNING)).swipedAll).toEqual(["m3"]);
-    await swipe("m3", deck[7], null); // undo the last one
+    await swipe("m3", deck[3], null); // undo the last one
     t = await today(MON_MORNING);
     expect(t.swipedAll).toEqual([]);
-    expect(t.options[7].no).toEqual([]);
+    expect(t.options[3].no).toEqual([]);
     await swipe("m1", deck[0], false); // changed their mind
     expect((await today(MON_MORNING)).options[0].yes).toEqual([]);
     expect(t.phase).toBe("voting");
@@ -478,9 +478,9 @@ describe("swiping", () => {
 
   it("decides on the spot when everyone says yes to the same dish", async () => {
     const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
-    const pick = deck[5];
+    const pick = deck[3];
     // Everyone but one says yes: no match yet, whoever is missing (the last or the first).
-    for (const m of MEMBERS.slice(0, 4)) expect((await swipe(m, deck[4], true)).json.matched).toBe(false);
+    for (const m of MEMBERS.slice(0, 4)) expect((await swipe(m, deck[2], true)).json.matched).toBe(false);
     for (const m of MEMBERS.slice(1)) expect((await swipe(m, pick, true)).json.matched).toBe(false);
     await swipe("m1", deck[0], true); // a yes elsewhere is not a match
     expect((await today(MON_MORNING)).phase).toBe("voting");
@@ -493,14 +493,14 @@ describe("swiping", () => {
 
   it("without a match, Decide picks the dish with the most yeses, counting votes too", async () => {
     const deck = (await today(MON_MORNING)).options.map((o) => o.recipe.id);
-    await swipe("m1", deck[6], true);
-    await swipe("m2", deck[6], true);
-    await swipe("m3", deck[6], true);
+    await swipe("m1", deck[3], true);
+    await swipe("m2", deck[3], true);
+    await swipe("m3", deck[3], true);
     await swipe("m1", deck[0], true);
     await call("/vote", MON_MORNING, { body: { memberId: "m4", recipeId: deck[0] } });
     await swipe("m4", deck[0], true); // a vote and a yes from one person count once
     let t = await decide();
-    expect(t.chosen!.id).toBe(deck[6]);
+    expect(t.chosen!.id).toBe(deck[3]);
     expect(t.matched).toBe(false);
     expect(t.lockReason).toBe("Most votes (3)");
     // "Change dinner" keeps the swipes; one more yes flips it.
@@ -713,12 +713,21 @@ describe("new starter dishes", () => {
     expect((await recipes()).find((x) => x.recipe.id === "egg-bhurji")).toBeUndefined();
   });
 
-  it("suggests egg bhurji only while everyone eats eggs, and knows its macros", async () => {
+  it("suggests egg bhurji to vegetarians unless someone doesn't eat eggs, and knows its macros", async () => {
     const egg = async () => (await recipes()).find((x) => x.recipe.id === "egg-bhurji")!;
     expect((await egg()).allowed).toBe(true); // the family eats eggs
     expect((await egg()).recipe.macros).not.toBeNull();
     const members = (await call("/members", MON_MORNING)).json as { id: string; diet: string }[];
     await call(`/members/${members[2].id}`, MON_MORNING, { method: "PUT", body: { ...members[2], diet: "vegetarian" } });
+    expect((await egg()).allowed).toBe(true); // vegetarian includes eggs
+    await call(`/members/${members[2].id}`, MON_MORNING, { method: "PUT", body: { ...members[2], avoid: ["egg"] } });
     expect((await egg()).allowed).toBe(false); // one person stops eating eggs
+  });
+
+  it("keeps everyone vegetarian whatever a phone sends, so meat and fish can never be suggested", async () => {
+    const members = (await call("/members", MON_MORNING)).json as { id: string; diet: string }[];
+    await call(`/members/${members[0].id}`, MON_MORNING, { method: "PUT", body: { ...members[0], diet: "none" } });
+    const after = (await call("/members", MON_MORNING)).json as { id: string; diet: string }[];
+    expect(after.find((m) => m.id === members[0].id)!.diet).toBe("vegetarian");
   });
 });

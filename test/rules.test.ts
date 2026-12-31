@@ -33,8 +33,9 @@ describe("hard rules (allergies, diets, avoid)", () => {
     expect(isAllowed(byId("chana-masala"), [member({ allergies: ["peanut"] })])).toBe(true);
   });
 
-  it("applies diets: vegetarian excludes egg and meat; eggetarian allows egg", () => {
-    expect(isAllowed(byId("egg-curry"), [member({ diet: "vegetarian" })])).toBe(false);
+  it("applies diets: vegetarian allows egg but never meat; not eating egg is a separate choice", () => {
+    expect(isAllowed(byId("egg-curry"), [member({ diet: "vegetarian" })])).toBe(true);
+    expect(isAllowed(byId("egg-curry"), [member({ diet: "vegetarian", avoid: ["egg"] })])).toBe(false);
     expect(isAllowed(byId("chicken-curry"), [member({ diet: "vegetarian" })])).toBe(false);
     expect(isAllowed(byId("egg-curry"), [member({ diet: "eggetarian" })])).toBe(true);
     expect(isAllowed(byId("palak-paneer"), [member({ diet: "vegan" })])).toBe(false);

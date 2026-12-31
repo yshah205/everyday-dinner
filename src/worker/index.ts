@@ -241,13 +241,12 @@ app.all("/api/*", () => {
 function parseMember(id: string, b: Record<string, unknown>): Member {
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   if (typeof b.name !== "string" || !b.name.trim()) throw new HttpError(400, "Name is required");
-  const diets = ["none", "vegetarian", "eggetarian", "vegan", "pescatarian"];
-  if (!diets.includes(b.diet as string)) throw new HttpError(400, "Unknown diet");
   return {
     id,
     name: b.name.trim().slice(0, 40),
     isCook: b.isCook === true,
-    diet: b.diet as Member["diet"],
+    // Everyone is vegetarian (eggs included), whatever a phone sends: meat and fish are never suggested.
+    diet: "vegetarian",
     allergies: strings(b.allergies) as Member["allergies"],
     avoid: strings(b.avoid) as Member["avoid"],
     dislikes: strings(b.dislikes).map((s) => s.trim().toLowerCase()).filter(Boolean),

@@ -8,8 +8,9 @@ const MEAT: Contains[] = ["beef", "pork", "poultry", "lamb"];
 export const DIET_EXCLUDES: Record<Diet, Contains[]> = {
   none: [],
   pescatarian: [...MEAT],
+  // Vegetarian includes eggs. Someone who doesn't eat eggs picks "egg" under "Doesn't eat".
   eggetarian: [...MEAT, "fish", "shellfish"],
-  vegetarian: [...MEAT, "fish", "shellfish", "egg"],
+  vegetarian: [...MEAT, "fish", "shellfish"],
   vegan: [...MEAT, "fish", "shellfish", "egg", "dairy"],
 };
 

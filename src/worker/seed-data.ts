@@ -31,7 +31,7 @@ export const SEED_MEMBERS: Member[] = [0, 1, 2, 3, 4].map((i) => ({
   id: `m${i + 1}`,
   name: nameOf(i),
   isCook: false,
-  diet: "eggetarian",
+  diet: "vegetarian",
   allergies: [],
   avoid: [],
   dislikes: [],

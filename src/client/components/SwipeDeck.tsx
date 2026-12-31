@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { MOODS, type Mood, type OptionView, type TodayView } from "../../shared/types";
 import { useApp } from "../App";
+import { loadPlace, savePlace } from "../deck-memory";
 import { prefetchRecipe } from "../pages/Recipe";
 import { navigate } from "../state";
 import { DishPhoto } from "./DishPhoto";
@@ -17,12 +18,16 @@ const TAP_SLOP = 8; // px a finger can wobble and still count as a tap // px of 
 type Props = { t: TodayView; refresh: () => Promise<void>; lastHadText: (date: string, today: string) => string };
 
 export function SwipeDeck({ t, refresh, lastHadText }: Props) {
-  const { api, me, run, base } = useApp();
+  const { api, me, run, base, token } = useApp();
   const people = toPeople(t.members);
   // My answers show the moment I swipe; the server catches up a moment later.
   const [local, setLocal] = useState<Record<string, boolean | null>>({});
-  const [undo, setUndo] = useState<string[]>([]);
-  const [review, setReview] = useState<number | null>(null); // going through the deck again, from this card
+  // Your place in the deck is kept on this phone, so opening a recipe and coming back resumes it.
+  const [place] = useState(() => loadPlace(localStorage, token, t.date, me));
+  const [undo, setUndo] = useState<string[]>(place.undo);
+  // Going through the deck again ("Change my answers"), from this card.
+  const [review, setReview] = useState<number | null>(place.review !== null && place.review < t.options.length ? place.review : null);
+  useEffect(() => savePlace(localStorage, token, t.date, me, { review, undo }), [token, t.date, me, review, undo]);
   const [confirming, setConfirming] = useState(false);
 
   const answer = (o: OptionView): boolean | undefined => {
@@ -222,7 +227,7 @@ export function MacroRow({ r, dark }: { r: OptionView["recipe"]; dark?: boolean 
 
 /** After the last card: ask for more cards, a mood, or pick any dish. New cards join the deck. */
 function SomethingElse({ t, refresh }: { t: TodayView; refresh: () => Promise<void> }) {
-  const { api, me, run, base } = useApp();
+  const { api, me, run, base, token } = useApp();
   return (
     <div className="card something-else">
       <p className="m0">

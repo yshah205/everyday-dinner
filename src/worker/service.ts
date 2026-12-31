@@ -541,7 +541,7 @@ export class DinnerService {
 }
 
 /** How many cards a day starts with. */
-const DECK_SIZE = 8;
+const DECK_SIZE = 4;
 const MATCH_REASON = "It's a match: everyone said yes";
 /** Marks a day someone re-opened with "Change dinner", so the deadline doesn't decide it again. */
 const REOPENED = "reopened";
